@@ -6,6 +6,8 @@ import { useWebsiteForUrl } from '../hooks/useWebsiteForUrl';
 import { WebsiteHealthBadge } from './WebsiteHealthBadge';
 import { getLocalToday, getLocalNowTime } from '../utils/auditFormat';
 import { useEscapeClose } from '../hooks/useEscapeClose';
+import { useLeadLabels } from '../hooks/useLeadLabels';
+import { LeadImageGallery, LeadImageLightbox } from './LeadImages';
 import { ClientFormModal } from './ClientFormModal';
 import { AddActivityModal } from './AddActivityModal';
 import {
@@ -61,10 +63,12 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
 
   const { updateLead, addActivity, completeFollowup, scheduleFollowup, deleteLead, refreshLeads, leads } = useCRM();
   const { can } = useAuth();
+  const { labels: leadLabels } = useLeadLabels();
 
   // Read the freshest lead from context so live mutations (notes, follow-ups,
   // status changes) show up immediately instead of after a refresh.
   const liveLead = leads.find((l) => l.id === lead.id) ?? lead;
+  const leadLabel = leadLabels.find((l) => l.id === liveLead.labelId);
 
   const [loadingAi, setLoadingAi] = useState(false);
   const [newNoteText, setNewNoteText] = useState('');
@@ -79,6 +83,7 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
   const [reschedTime, setReschedTime] = useState(getLocalNowTime());
   const [reschedType, setReschedType] = useState<'Call' | 'WhatsApp' | 'Email' | 'Meeting'>('WhatsApp');
   const [reschedNote, setReschedNote] = useState('');
+  const [photoIndex, setPhotoIndex] = useState<number | null>(null);
 
   // Auto-fill the reschedule form with the current local date & time each time it opens.
   useEffect(() => {
@@ -87,6 +92,11 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
       setReschedTime(getLocalNowTime());
     }
   }, [showReschedule]);
+
+  // Close the photo lightbox whenever the opened lead changes.
+  useEffect(() => {
+    setPhotoIndex(null);
+  }, [lead?.id]);
 
   // Close on Escape, but let nested modals (Add Activity / Convert-Edit Client) close first.
   useEscapeClose(onClose, !activityModalOpen && !clientModalOpen);
@@ -192,7 +202,33 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
               <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
                 {liveLead.priority === 'Hot' ? '🔥 Hot Priority' : liveLead.priority === 'Warm' ? '🟡 Warm' : 'Cold'}
               </span>
+              {leadLabel && (
+                <span
+                  className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded text-white flex items-center gap-1.5"
+                  style={{ background: leadLabel.color }}
+                >
+                  <span className="w-2 h-2 rounded-full bg-white/80" />
+                  {leadLabel.name}
+                </span>
+              )}
               <span className="text-xs text-slate-400 font-medium">Source: {liveLead.leadSource}</span>
+            </div>
+            <div className="flex items-center gap-1.5 mb-1">
+              <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                Label
+              </label>
+              <select
+                value={liveLead.labelId || ''}
+                onChange={(e) => updateLead(liveLead.id, { labelId: e.target.value || undefined })}
+                className="text-[11px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 pr-6 focus:ring-2 focus:ring-blue-500 dark:text-slate-100"
+              >
+                <option value="">— None —</option>
+                {leadLabels.map((lbl) => (
+                  <option key={lbl.id} value={lbl.id}>
+                    {lbl.name}
+                  </option>
+                ))}
+              </select>
             </div>
             <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight truncate">
               {liveLead.companyName}
@@ -229,6 +265,7 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
                 </span>
               </p>
             )}
+            <LeadImageGallery images={liveLead.images || []} onOpen={setPhotoIndex} />
           </div>
 
           <div className="flex items-center gap-1">
@@ -722,6 +759,14 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
         lead={lead}
         isOpen={activityModalOpen}
         onClose={() => setActivityModalOpen(false)}
+      />
+
+      {/* Lead photos lightbox */}
+      <LeadImageLightbox
+        images={liveLead.images || []}
+        index={photoIndex}
+        onClose={() => setPhotoIndex(null)}
+        onNavigate={setPhotoIndex}
       />
     </div>
   );

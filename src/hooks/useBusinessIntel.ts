@@ -6,13 +6,13 @@ interface BusinessIntelResult {
   loading: boolean;
   error: string | null;
   extractFromImage: (file: File) => Promise<ExtractedBusinessInfo | null>;
-  extractFromGMB: (url: string) => Promise<ExtractedBusinessInfo | null>;
+  extractFromUrl: (url: string) => Promise<ExtractedBusinessInfo | null>;
   clearError: () => void;
 }
 
 /**
- * Uploads an image (or resolves a Google Maps / My Business URL) and returns the
- * business information extracted by the server (Gemini vision / Google Places).
+ * Uploads an image (Gemini vision) or resolves a Google Maps / share / website
+ * URL and returns the business information extracted by DeepSeek.
  */
 export function useBusinessIntel(): BusinessIntelResult {
   const [loading, setLoading] = useState(false);
@@ -55,9 +55,9 @@ export function useBusinessIntel(): BusinessIntelResult {
     [run]
   );
 
-  const extractFromGMB = useCallback(
+  const extractFromUrl = useCallback(
     async (url: string): Promise<ExtractedBusinessInfo | null> =>
-      run('/api/business-intel/extract-from-gmb', {
+      run('/api/business-intel/extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }),
@@ -65,5 +65,5 @@ export function useBusinessIntel(): BusinessIntelResult {
     [run]
   );
 
-  return { loading, error, extractFromImage, extractFromGMB, clearError };
+  return { loading, error, extractFromImage, extractFromUrl, clearError };
 }

@@ -3,6 +3,7 @@ import { useCRM } from '../context/CRMContext';
 import { useAuth } from '../context/AuthContext';
 import { Lead, LeadStatus, LEAD_TERMINAL_STATUSES, LEAD_STATUS_META } from '../types';
 import { Kanban, Phone, MessageSquare, Eye, ChevronRight, ChevronLeft, Plus, Briefcase, ArrowUpLeft } from 'lucide-react';
+import { LeadImageThumb } from './LeadImages';
 import { ClientFormModal } from './ClientFormModal';
 
 interface PipelineKanbanProps {
@@ -119,12 +120,15 @@ export const PipelineKanban: React.FC<PipelineKanbanProps> = ({
                         className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:shadow-md transition-all group"
                       >
                         <div className="flex items-start justify-between gap-2 mb-1.5">
-                          <h4
-                            onClick={() => onSelectLead(lead)}
-                            className="font-bold text-xs text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer line-clamp-1"
-                          >
-                            {lead.companyName}
-                          </h4>
+                          <div className="flex items-center gap-2 min-w-0">
+                            {lead.images && lead.images.length > 0 && <LeadImageThumb src={lead.images[0]} />}
+                            <h4
+                              onClick={() => onSelectLead(lead)}
+                              className="font-bold text-xs text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer line-clamp-1"
+                            >
+                              {lead.companyName}
+                            </h4>
+                          </div>
                           <span className="font-bold text-xs text-emerald-600 dark:text-emerald-400 shrink-0">
                             {formatINR(lead.expectedValue)}
                           </span>
@@ -240,12 +244,15 @@ export const PipelineKanban: React.FC<PipelineKanbanProps> = ({
                     className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs group"
                   >
                     <div className="flex items-start justify-between gap-2 mb-1.5">
-                      <h4
-                        onClick={() => onSelectLead(lead)}
-                        className="font-bold text-xs text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer line-clamp-1"
-                      >
-                        {lead.companyName}
-                      </h4>
+                      <div className="flex items-center gap-2 min-w-0">
+                        {lead.images && lead.images.length > 0 && <LeadImageThumb src={lead.images[0]} />}
+                        <h4
+                          onClick={() => onSelectLead(lead)}
+                          className="font-bold text-xs text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer line-clamp-1"
+                        >
+                          {lead.companyName}
+                        </h4>
+                      </div>
                       <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${LEAD_STATUS_META[lead.status]?.color || ''}`}>
                         {lead.status}
                       </span>

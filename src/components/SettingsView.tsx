@@ -3,6 +3,7 @@ import { useCRM } from '../context/CRMContext';
 import { useAuth } from '../context/AuthContext';
 import { auditApi } from '../utils/auditApi';
 import { useEscapeClose } from '../hooks/useEscapeClose';
+import { LeadLabelsManager } from './LeadLabelsManager';
 import {
   Settings as SettingsIcon,
   Database,
@@ -184,6 +185,9 @@ export const SettingsView: React.FC = () => {
           Leads are stored in this browser (localStorage). Clearing them is permanent for this device.
         </p>
       </div>
+
+      {/* Lead Labels */}
+      <LeadLabelsManager />
 
       {/* Website Audits */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-5">

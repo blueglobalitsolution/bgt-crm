@@ -262,6 +262,10 @@ export interface Lead {
   activities: ActivityLog[];
   aiSummary?: string;
   aiSummaryGeneratedAt?: string;
+  // Optional lead photos (compressed data-URLs)
+  images?: string[];
+  // Assigned colored label (WhatsApp style)
+  labelId?: string;
   // Business profile (imported from Excel)
   jobId?: string;
   placeId?: string;
@@ -302,6 +306,14 @@ export interface ExtractedBusinessInfo {
   placeId?: string;
   socialMediaLinks?: string[];
   services?: string[];
+  socialMedia?: {
+    instagram?: string;
+    facebook?: string;
+    linkedin?: string;
+    youtube?: string;
+    twitter?: string;
+    whatsapp?: string;
+  };
   duplicates?: ExtractedLeadDuplicate[];
 }
 
@@ -363,6 +375,14 @@ export const EXCEL_TEMPLATE_COLUMNS = [
 ] as const;
 
 // ─── Users & Roles ──────────────────────────────────────────────────────────
+
+/** A colored lead label (WhatsApp Business style). */
+export interface LeadLabel {
+  id: string;
+  name: string;
+  color: string;
+  createdAt?: string;
+}
 
 export interface User {
   id: string;

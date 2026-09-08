@@ -1,13 +1,12 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { INITIAL_LEADS } from '../src/data/initialLeads';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const databaseDir = path.join(process.cwd(), 'database');
 
-export const DB_PATH = path.join(__dirname, 'crm.db');
-export const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
+export const DB_PATH = path.join(databaseDir, 'crm.db');
+export const SCHEMA_PATH = path.join(databaseDir, 'schema.sql');
 
 let db: DatabaseSync | null = null;
 
