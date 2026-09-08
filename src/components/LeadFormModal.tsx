@@ -18,6 +18,8 @@ import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useBusinessIntel } from '../hooks/useBusinessIntel';
 import { BusinessIntelConfirmModal } from './BusinessIntelConfirmModal';
 import { ContactsEditor } from './ContactsEditor';
+import { LeadGroupPicker } from './LeadGroupPicker';
+import { collectGroups } from '../utils/leadGroups';
 import { externalHref } from '../utils/url';
 import { X, Save, Building2, User, Phone, Mail, Globe, Sparkles, Image as ImageIcon, MapPin } from 'lucide-react';
 
@@ -34,8 +36,9 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
-  const { addLead, updateLead } = useCRM();
+  const { addLead, updateLead, leads } = useCRM();
   const { users, isAdmin } = useAuth();
+  const existingGroups = collectGroups(leads);
 
   useEscapeClose(onClose, isOpen);
 
@@ -135,6 +138,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
   const [industry, setIndustry] = useState('');
+  const [group, setGroup] = useState('');
 
   const [interestedServices, setInterestedServices] = useState<string[]>(['Website Development', 'SEO']);
   const [leadSource, setLeadSource] = useState<string>('Website');
@@ -185,6 +189,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       setCity(leadToEdit.city || '');
       setState(leadToEdit.state || '');
       setIndustry(leadToEdit.industry || '');
+      setGroup(leadToEdit.group || '');
       setInterestedServices(leadToEdit.interestedServices || []);
       setLeadSource(leadToEdit.leadSource || 'Website');
       setEstimatedBudget(leadToEdit.estimatedBudget || '');
@@ -226,6 +231,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       setCity('');
       setState('');
       setIndustry('');
+      setGroup('');
       setInterestedServices(['Website Development', 'SEO']);
       setLeadSource('Website');
       setEstimatedBudget('');
@@ -284,6 +290,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       city: city.trim(),
       state: state.trim(),
       industry: industry.trim(),
+      group: group.trim() || undefined,
       interestedServices,
       leadSource,
       estimatedBudget,
@@ -513,6 +520,22 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
                   placeholder="e.g. Gujarat"
                   className="w-full text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2.5 focus:ring-2 focus:ring-blue-500 dark:text-slate-100"
                 />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Lead Group / Category
+                </label>
+                <LeadGroupPicker
+                  id="lead-group"
+                  value={group}
+                  onChange={setGroup}
+                  suggestions={existingGroups}
+                  placeholder="e.g. Doctors, Hospitals, Boutiques, Hotels…"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Used to separate lead lists into groups — you can also set this during Excel import.
+                </p>
               </div>
             </div>
 

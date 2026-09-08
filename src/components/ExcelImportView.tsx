@@ -14,18 +14,37 @@ import {
   RotateCcw,
   Sparkles,
   Users,
+  Tag,
 } from 'lucide-react';
+import { LeadGroupPicker } from './LeadGroupPicker';
+import { LeadGroupTag } from './LeadGroupTag';
+import { collectGroups } from '../utils/leadGroups';
 
 export const ExcelImportView: React.FC = () => {
   const { leads, importLeads, setActiveTab } = useCRM();
   const { users, user, isAdmin } = useAuth();
   const [importAssignedTo, setImportAssignedTo] = useState<string>(user?.name || 'Unassigned');
+  const [importGroup, setImportGroup] = useState<string>('');
+  const existingGroups = collectGroups(leads);
 
   // Shared handler: update the target assignee (used by step 2 + step 3 dropdowns)
   const handleAssignChange = (value: string) => {
     setImportAssignedTo(value);
     setPreviewItems((prev) =>
       prev.map((item) => ({ ...item, converted: { ...item.converted, assignedTo: value || 'Unassigned' } }))
+    );
+  };
+
+  // Shared handler: batch-label every imported row with a group/category
+  const handleGroupChange = (value: string) => {
+    const group = value.trim();
+    setImportGroup(group);
+    // When rows carry their own group from a mapped column, don't overwrite them.
+    setPreviewItems((prev) =>
+      prev.map((item) => ({
+        ...item,
+        converted: { ...item.converted, group: mapping.group ? item.converted.group : group || undefined },
+      }))
     );
   };
 
@@ -47,6 +66,7 @@ export const ExcelImportView: React.FC = () => {
     interestedServices: '',
     estimatedBudget: '',
     requirementNotes: '',
+    group: '',
     jobId: '',
     address: '',
     rating: '',
@@ -131,6 +151,16 @@ export const ExcelImportView: React.FC = () => {
         newMapping.estimatedBudget = h;
       } else if (c.includes('note') || c.includes('requirement') || c.includes('comment')) {
         newMapping.requirementNotes = h;
+      } else if (
+        c === 'group' ||
+        c === 'lead group' ||
+        c === 'category' ||
+        c === 'segment' ||
+        c === 'vertical' ||
+        c === 'type' ||
+        c.includes('label')
+      ) {
+        newMapping.group = h;
       }
     });
 
@@ -314,6 +344,10 @@ export const ExcelImportView: React.FC = () => {
       const ratingNum = parseFloat(val('rating'));
       const reviewNum = parseInt(val('reviewCount'), 10);
 
+      // Per-row group from a mapped column wins; otherwise fall back to the batch label.
+      const rowGroupVal = mapping.group ? row[mapping.group]?.toString().trim() || '' : '';
+      const groupVal = rowGroupVal || importGroup.trim();
+
       const errors: string[] = [];
       if (!companyVal) errors.push('Missing Company Name');
 
@@ -353,6 +387,7 @@ export const ExcelImportView: React.FC = () => {
           estimatedBudget: budgetVal,
           expectedValue: 0,
           assignedTo: importAssignedTo || 'Unassigned',
+          group: groupVal || undefined,
           status: 'New',
           priority: 'Warm',
           requirementNotes: notesVal,
@@ -520,6 +555,38 @@ export const ExcelImportView: React.FC = () => {
             </div>
           )}
 
+          {/* Label the whole batch with a lead group / category */}
+          {mapping.group ? (
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200/70 dark:border-violet-900/50 text-xs">
+              <Tag className="w-4 h-4 text-violet-600 shrink-0" />
+              <span className="text-violet-800 dark:text-violet-300 font-medium">
+                Group is read per-row from the mapped column
+                <span className="text-violet-600 dark:text-violet-400"> “{mapping.group}”</span>
+              </span>
+            </div>
+          ) : (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-3 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200/70 dark:border-violet-900/50 text-xs">
+            <div className="flex items-center gap-2 shrink-0">
+              <Tag className="w-4 h-4 text-violet-600 shrink-0" />
+              <span className="font-semibold text-violet-800 dark:text-violet-300">
+                Label all rows as a group
+              </span>
+            </div>
+            <div className="flex-1 flex items-center gap-2">
+              <LeadGroupPicker
+                value={importGroup}
+                onChange={handleGroupChange}
+                suggestions={existingGroups}
+                placeholder="e.g. Doctors, Hospitals, Boutiques, Hotels…"
+                className="flex-1"
+              />
+            </div>
+            <span className="text-[10px] text-violet-500 dark:text-violet-400 shrink-0">
+              {importGroup.trim() ? `All rows will be tagged "${importGroup.trim()}"` : 'Optional — leave blank if ungrouped'}
+            </span>
+          </div>
+          )}
+
           {/* Mapping Table */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             {[
@@ -535,6 +602,7 @@ export const ExcelImportView: React.FC = () => {
                 ['interestedServices', 'Interested Services'],
                 ['estimatedBudget', 'Estimated Budget'],
                 ['requirementNotes', 'Requirement Notes'],
+                ['group', 'Group / Category'],
               ] },
               { group: 'Business Profile', fields: [
                 ['jobId', 'Job ID'],
@@ -677,6 +745,42 @@ export const ExcelImportView: React.FC = () => {
                 </div>
               )}
 
+              {/* Batch group label (live editable before import) */}
+              {mapping.group ? (
+                <div className="flex items-center gap-3 p-3 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200/70 dark:border-violet-900/50 text-xs">
+                  <Tag className="w-4 h-4 text-violet-600 shrink-0" />
+                  <span className="text-violet-800 dark:text-violet-300 font-medium">
+                    Groups are read per-row from the mapped column
+                    <span className="text-violet-600 dark:text-violet-400"> “{mapping.group}”</span>
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-3 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200/70 dark:border-violet-900/50 text-xs">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Tag className="w-4 h-4 text-violet-600 shrink-0" />
+                    <span className="font-semibold text-violet-800 dark:text-violet-300">
+                      Group label for all {readyToImportCount} rows
+                    </span>
+                  </div>
+                  <div className="flex-1 flex items-center gap-2">
+                    <LeadGroupPicker
+                      value={importGroup}
+                      onChange={handleGroupChange}
+                      suggestions={existingGroups}
+                      placeholder="e.g. Doctors, Hospitals, Hotels…"
+                      className="flex-1"
+                    />
+                  </div>
+                  {importGroup.trim() ? (
+                    <span className="shrink-0">
+                      <LeadGroupTag group={importGroup.trim()} />
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-violet-400 shrink-0">Ungrouped</span>
+                  )}
+                </div>
+              )}
+
               {/* Summary Metrics Cards matching user prompt */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
@@ -717,6 +821,7 @@ export const ExcelImportView: React.FC = () => {
                       <th className="p-3">Company Name</th>
                       <th className="p-3">Contact</th>
                       <th className="p-3">Phone / Mobile</th>
+                      <th className="p-3">Group</th>
                       <th className="p-3">Assigned To</th>
                       <th className="p-3">Validation Status</th>
                       <th className="p-3 pr-4 text-right">Duplicate Action</th>
@@ -731,6 +836,9 @@ export const ExcelImportView: React.FC = () => {
                         </td>
                         <td className="p-3 text-slate-700 dark:text-slate-300">{item.converted.contactPerson}</td>
                         <td className="p-3 text-slate-600 dark:text-slate-400">{item.converted.mobile}</td>
+                        <td className="p-3">
+                          <LeadGroupTag group={item.converted.group} size="xs" />
+                        </td>
                         <td className="p-3">
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-900/60">
                             {item.converted.assignedTo || 'Unassigned'}

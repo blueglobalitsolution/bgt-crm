@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { Lead, LeadStatus, LEAD_TERMINAL_STATUSES, LEAD_STATUS_META } from '../types';
 import { Kanban, Phone, MessageSquare, Eye, ChevronRight, ChevronLeft, Plus, Briefcase, ArrowUpLeft } from 'lucide-react';
 import { ClientFormModal } from './ClientFormModal';
+import { LeadGroupTag } from './LeadGroupTag';
 
 interface PipelineKanbanProps {
   onSelectLead: (lead: Lead) => void;
@@ -134,6 +135,11 @@ export const PipelineKanban: React.FC<PipelineKanbanProps> = ({
                           {lead.contactPerson} ({lead.mobile})
                         </div>
 
+                        {lead.group && (
+                          <div className="mb-1.5">
+                            <LeadGroupTag group={lead.group} size="xs" />
+                          </div>
+                        )}
                         <div className="flex items-center gap-1 flex-wrap mb-2">
                           {lead.interestedServices?.slice(0, 2).map((s) => (
                             <span
@@ -253,6 +259,11 @@ export const PipelineKanban: React.FC<PipelineKanbanProps> = ({
                     <div className="text-[11px] text-slate-500 truncate">
                       {lead.contactPerson} ({lead.mobile})
                     </div>
+                    {lead.group && (
+                      <div className="mt-1.5">
+                        <LeadGroupTag group={lead.group} size="xs" />
+                      </div>
+                    )}
                     <div className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
                       <div className="flex items-center gap-1">
                         <button

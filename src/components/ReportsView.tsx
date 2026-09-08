@@ -13,6 +13,7 @@ import {
   Cell,
 } from 'recharts';
 import { BarChart3, TrendingUp, Users, Award, PieChart as PieIcon } from 'lucide-react';
+import { groupColor } from '../utils/leadGroups';
 
 export const ReportsView: React.FC = () => {
   const { leads, stats } = useCRM();
@@ -43,6 +44,17 @@ export const ReportsView: React.FC = () => {
     .sort((a, b) => b.value - a.value);
 
   const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4'];
+
+  // 2b. Group / Category Breakdown
+  const groupCounts: Record<string, number> = {};
+  leads.forEach((l) => {
+    const g = l.group?.trim() || 'Ungrouped';
+    groupCounts[g] = (groupCounts[g] || 0) + 1;
+  });
+
+  const groupChartData = Object.entries(groupCounts)
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count);
 
   // 3. Salesperson Performance (registered users + an "Unassigned/Other" bucket)
   const roster = users.filter((u) => u.active === 1).map((u) => u.name);
@@ -180,6 +192,41 @@ export const ReportsView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Leads by Group chart */}
+      {groupChartData.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
+          <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 mb-1 flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-violet-600" />
+            <span>Leads by Group / Category</span>
+          </h3>
+          <p className="text-xs text-slate-500 mb-4">Segment breakdown — Doctors, Hospitals, Hotels & more</p>
+
+          <div className="h-56">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={groupChartData}>
+                <XAxis dataKey="name" stroke="#888888" fontSize={10} tickLine={false} />
+                <YAxis allowDecimals={false} stroke="#888888" fontSize={10} tickLine={false} />
+                <Tooltip
+                  cursor={{ fill: 'rgba(148,163,184,0.12)' }}
+                  contentStyle={{
+                    backgroundColor: '#1e293b',
+                    borderColor: '#334155',
+                    color: '#fff',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                  }}
+                />
+                <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                  {groupChartData.map((entry) => (
+                    <Cell key={entry.name} fill={entry.name === 'Ungrouped' ? '#64748B' : groupColor(entry.name)} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
 
       {/* Salesperson Leaderboard Table */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">

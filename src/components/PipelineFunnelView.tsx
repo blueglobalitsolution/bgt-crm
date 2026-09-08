@@ -22,6 +22,8 @@ import {
   Layers,
 } from 'lucide-react';
 import { ClientFormModal } from './ClientFormModal';
+import { LeadGroupTag } from './LeadGroupTag';
+import { collectGroups } from '../utils/leadGroups';
 
 interface PipelineFunnelViewProps {
   onSelectLead: (lead: Lead) => void;
@@ -72,7 +74,10 @@ export const PipelineFunnelView: React.FC<PipelineFunnelViewProps> = ({
   const [page, setPage] = useState(1);
   const [priorityFilter, setPriorityFilter] = useState<LeadPriority | 'all'>('all');
   const [assignedFilter, setAssignedFilter] = useState<string>('all');
+  const [groupFilter, setGroupFilter] = useState<string>('all');
   const [query, setQuery] = useState('');
+
+  const allGroups = useMemo(() => collectGroups(leads), [leads]);
 
   const closedLeads = useMemo(() => leads.filter((l) => LEAD_TERMINAL_STATUSES.includes(l.status)), [leads]);
 
@@ -115,6 +120,7 @@ export const PipelineFunnelView: React.FC<PipelineFunnelViewProps> = ({
       : leads.filter((l) => l.status === selectedStage);
     if (priorityFilter !== 'all') list = list.filter((l) => l.priority === priorityFilter);
     if (assignedFilter !== 'all') list = list.filter((l) => l.assignedTo === assignedFilter);
+    if (groupFilter !== 'all') list = list.filter((l) => (l.group || '').trim() === groupFilter);
     if (query.trim()) {
       const q = query.trim().toLowerCase();
       list = list.filter(
@@ -126,7 +132,7 @@ export const PipelineFunnelView: React.FC<PipelineFunnelViewProps> = ({
       );
     }
     return list;
-  }, [selectedStage, leads, closedLeads, priorityFilter, assignedFilter, query]);
+  }, [selectedStage, leads, closedLeads, priorityFilter, assignedFilter, groupFilter, query]);
 
   const totalPages = Math.max(1, Math.ceil(drillLeads.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -136,6 +142,7 @@ export const PipelineFunnelView: React.FC<PipelineFunnelViewProps> = ({
     setPage(1);
     setPriorityFilter('all');
     setAssignedFilter('all');
+    setGroupFilter('all');
     setQuery('');
   };
 
@@ -321,6 +328,21 @@ export const PipelineFunnelView: React.FC<PipelineFunnelViewProps> = ({
                   </option>
                 ))}
               </select>
+              <select
+                value={groupFilter}
+                onChange={(e) => {
+                  setGroupFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="py-1.5 px-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="all">All groups</option>
+                {allGroups.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -331,6 +353,7 @@ export const PipelineFunnelView: React.FC<PipelineFunnelViewProps> = ({
                 <tr className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider border-b border-slate-200/80 dark:border-slate-800 whitespace-nowrap">
                   <th className="px-3 py-2.5">Company</th>
                   <th className="px-3 py-2.5">Contact</th>
+                  <th className="px-3 py-2.5">Group</th>
                   <th className="px-3 py-2.5">Priority</th>
                   <th className="px-3 py-2.5 text-right">Value</th>
                   <th className="px-3 py-2.5">Assigned</th>
@@ -340,7 +363,7 @@ export const PipelineFunnelView: React.FC<PipelineFunnelViewProps> = ({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
                 {pageLeads.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-3 py-10 text-center text-slate-400">
+                    <td colSpan={7} className="px-3 py-10 text-center text-slate-400">
                       No leads match the current filters.
                     </td>
                   </tr>
@@ -361,6 +384,9 @@ export const PipelineFunnelView: React.FC<PipelineFunnelViewProps> = ({
                       <td className="px-3 py-2.5">
                         <div className="font-medium">{lead.contactPerson}</div>
                         <div className="text-[10px] text-slate-400">{lead.mobile}</div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <LeadGroupTag group={lead.group} size="xs" />
                       </td>
                       <td className="px-3 py-2.5">
                         <span

@@ -6,6 +6,10 @@ import { DayPicker } from 'react-day-picker';
 import 'react-day-picker/style.css';
 import { getLocalToday } from '../utils/auditFormat';
 import { auditApi } from '../utils/auditApi';
+import { LeadGroupTag } from './LeadGroupTag';
+import { LeadGroupPicker } from './LeadGroupPicker';
+import { SavedViewsBar, LeadViewFilters } from './SavedViewsBar';
+import { collectGroups } from '../utils/leadGroups';
 import {
   Search,
   Plus,
@@ -20,6 +24,8 @@ import {
   MoreVertical,
   CalendarRange,
   X,
+  Tags,
+  ListChecks,
 } from 'lucide-react';
 
 interface LeadsListProps {
@@ -33,8 +39,8 @@ export const LeadsList: React.FC<LeadsListProps> = ({
   onOpenComm,
   onOpenAddLead,
 }) => {
-  const { leads, deleteLead, setActiveTab } = useCRM();
-  const { users, can, isAdmin } = useAuth();
+  const { leads, deleteLead, setActiveTab, updateLead } = useCRM();
+  const { users, can, isAdmin, user } = useAuth();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
@@ -42,6 +48,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
   const [selectedSource, setSelectedSource] = useState<string>('all');
   const [selectedPriority, setSelectedPriority] = useState<string>('all');
   const [selectedSalesperson, setSelectedSalesperson] = useState<string>('all');
+  const [selectedGroup, setSelectedGroup] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [dateField, setDateField] = useState<'created' | 'followup'>('created');
@@ -60,6 +67,18 @@ export const LeadsList: React.FC<LeadsListProps> = ({
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [listView, setListView] = useState<'active' | 'won'>('active');
   const [convertedLeadIds, setConvertedLeadIds] = useState<Set<string>>(new Set());
+
+  // Bulk selection
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkGroupOpen, setBulkGroupOpen] = useState(false);
+  const [bulkGroupValue, setBulkGroupValue] = useState('');
+
+  const allGroups = useMemo(() => collectGroups(leads), [leads]);
+  const hasUngrouped = leads.some((l) => !l.group?.trim());
+  const canEdit = can('leads.edit');
+  const canArchive = can('leads.archive');
+  // Selection is offered if you can change groups OR archive leads.
+  const canSelect = canEdit || canArchive;
 
   // A Won lead is "pending conversion" until a Client record exists for it.
   // Refresh the client set on mount and each time the Won tab is opened.
@@ -154,6 +173,9 @@ export const LeadsList: React.FC<LeadsListProps> = ({
       const matchesPriority = selectedPriority === 'all' || lead.priority === selectedPriority;
       const matchesSalesperson =
         selectedSalesperson === 'all' || lead.assignedTo === selectedSalesperson;
+      const matchesGroup =
+        selectedGroup === 'all' ||
+        (selectedGroup === '__none__' ? !lead.group?.trim() : (lead.group || '').trim() === selectedGroup);
 
       // Date range filter (created or follow-up date)
       let matchesDate = true;
@@ -173,6 +195,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
         matchesSource &&
         matchesPriority &&
         matchesSalesperson &&
+        matchesGroup &&
         matchesDate
       );
     });
@@ -186,6 +209,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
     selectedSource,
     selectedPriority,
     selectedSalesperson,
+    selectedGroup,
     dateField,
     dateFilter,
   ]);
@@ -193,7 +217,13 @@ export const LeadsList: React.FC<LeadsListProps> = ({
   // Reset to page 1 whenever filters change
   useEffect(() => {
     setPage(1);
-  }, [searchTerm, selectedStatus, selectedService, selectedSource, selectedPriority, selectedSalesperson, dateField, dateFilter, listView]);
+  }, [searchTerm, selectedStatus, selectedService, selectedSource, selectedPriority, selectedSalesperson, selectedGroup, dateField, dateFilter, listView]);
+
+  // Clear bulk selection whenever the visible lead set changes meaningfully.
+  useEffect(() => {
+    setSelectedIds(new Set());
+    setBulkGroupOpen(false);
+  }, [listView, selectedGroup, selectedStatus, selectedService, selectedPriority, selectedSalesperson, dateField, dateFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredLeads.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -220,6 +250,79 @@ export const LeadsList: React.FC<LeadsListProps> = ({
     const dateObj = new Date(dateStr);
     return dateObj.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
   };
+
+  // ── Saved views & bulk selection helpers ─────────────────────────────
+  const currentFilters: LeadViewFilters = {
+    searchTerm,
+    selectedStatus,
+    selectedService,
+    selectedSource,
+    selectedPriority,
+    selectedSalesperson,
+    selectedGroup,
+    dateField,
+    dateFrom: dateFilter.from,
+    dateTo: dateFilter.to,
+  };
+
+  const applyView = (f: LeadViewFilters) => {
+    setListView('active');
+    setSearchTerm(f.searchTerm || '');
+    setSelectedStatus(f.selectedStatus || 'all');
+    setSelectedService(f.selectedService || 'all');
+    setSelectedSource(f.selectedSource || 'all');
+    setSelectedPriority(f.selectedPriority || 'all');
+    setSelectedSalesperson(f.selectedSalesperson || 'all');
+    setSelectedGroup(f.selectedGroup || 'all');
+    setDateField(f.dateField || 'created');
+    setDateFilter({ from: f.dateFrom || '', to: f.dateTo || '' });
+    setPage(1);
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectPage = () => {
+    const pageIds = pagedLeads.map((l) => l.id);
+    if (pageIds.length === 0) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const allSelected = pageIds.every((id) => prev.has(id));
+      if (allSelected) pageIds.forEach((id) => next.delete(id));
+      else pageIds.forEach((id) => next.add(id));
+      return next;
+    });
+  };
+
+  const applyBulkGroup = async () => {
+    const group = bulkGroupValue.trim();
+    const targetIds = Array.from(selectedIds);
+    for (const id of targetIds) {
+      await updateLead(id, { group: group || undefined });
+    }
+    setBulkGroupOpen(false);
+    setBulkGroupValue('');
+    setSelectedIds(new Set());
+  };
+
+  const archiveSelected = async () => {
+    if (!confirm(`Archive ${selectedIds.size} selected lead(s) to the Datacenter? They can be restored later.`)) return;
+    const targetIds = Array.from(selectedIds);
+    setBulkGroupOpen(false);
+    setSelectedIds(new Set());
+    for (const id of targetIds) {
+      await deleteLead(id);
+    }
+  };
+
+  const pageIds = pagedLeads.map((l) => l.id);
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
 
   return (
     <div className="space-y-4 pb-12">
@@ -280,6 +383,13 @@ export const LeadsList: React.FC<LeadsListProps> = ({
           Won — Pending Conversion ({pendingWon.length})
         </button>
       </div>
+
+      {/* Saved Views / Segments */}
+      <SavedViewsBar
+        storageKey={`bgt_crm_leads_views_v1_${user?.id || 'default'}`}
+        current={currentFilters}
+        onApply={applyView}
+      />
 
       {/* Filter Toolbar */}
       <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3">
@@ -367,6 +477,21 @@ export const LeadsList: React.FC<LeadsListProps> = ({
             <option value="created">Created Date</option>
             <option value="followup">Follow-up Date</option>
           </select>
+
+          {/* Group / Category filter */}
+          <select
+            value={selectedGroup}
+            onChange={(e) => setSelectedGroup(e.target.value)}
+            className="text-[11px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 focus:ring-2 focus:ring-blue-500 dark:text-slate-100"
+          >
+            <option value="all">Group: All</option>
+            {allGroups.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+            {hasUngrouped && <option value="__none__">Ungrouped</option>}
+          </select>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
@@ -448,12 +573,109 @@ export const LeadsList: React.FC<LeadsListProps> = ({
         </div>
       </div>
 
+      {/* Bulk actions toolbar */}
+      {canSelect && selectedIds.size > 0 && (
+        <div className="bg-violet-50/80 dark:bg-violet-950/40 border border-violet-200/80 dark:border-violet-900/60 rounded-2xl p-3 space-y-2 shadow-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-bold text-violet-800 dark:text-violet-300">
+              <ListChecks className="w-4 h-4" />
+              {selectedIds.size} selected
+            </span>
+            {selectedIds.size < filteredLeads.length && (
+              <button
+                onClick={() => setSelectedIds(new Set(filteredLeads.map((l) => l.id)))}
+                className="text-[11px] font-semibold text-violet-600 dark:text-violet-400 hover:underline cursor-pointer"
+              >
+                Select all {filteredLeads.length} matching
+              </button>
+            )}
+            <div className="flex-1" />
+            {canEdit && (
+              <button
+                onClick={() => {
+                  setBulkGroupValue('');
+                  setBulkGroupOpen((o) => !o);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-violet-600 hover:bg-violet-500 text-white transition-colors cursor-pointer"
+              >
+                <Tags className="w-3.5 h-3.5" />
+                {bulkGroupOpen ? 'Close' : 'Set Group'}
+              </button>
+            )}
+            {canEdit && (
+              <button
+                onClick={() => {
+                  if (confirm(`Remove the group label from ${selectedIds.size} selected lead(s)?`)) {
+                    Array.from(selectedIds).forEach((id) => updateLead(id, { group: undefined }));
+                    setSelectedIds(new Set());
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-violet-700 dark:text-violet-300 border border-violet-300 dark:border-violet-700 hover:bg-violet-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+              >
+                Clear Group
+              </button>
+            )}
+            {canArchive && (
+              <button
+                onClick={archiveSelected}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 border border-rose-300 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+              >
+                <Archive className="w-3.5 h-3.5" />
+                Archive to Datacenter
+              </button>
+            )}
+            <button
+              onClick={() => setSelectedIds(new Set())}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" /> Clear selection
+            </button>
+          </div>
+
+          {bulkGroupOpen && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-violet-200/70 dark:border-violet-900/60">
+              <span className="text-[11px] font-semibold text-violet-700 dark:text-violet-300 shrink-0">
+                Label {selectedIds.size} lead(s) as:
+              </span>
+              <LeadGroupPicker
+                value={bulkGroupValue}
+                onChange={setBulkGroupValue}
+                suggestions={allGroups}
+                placeholder="e.g. Doctors, Hospitals, Hotels…"
+                className="flex-1"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={applyBulkGroup}
+                  disabled={!bulkGroupValue.trim()}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-40 transition-colors cursor-pointer"
+                >
+                  Apply Group
+                </button>
+                {bulkGroupValue.trim() && <LeadGroupTag group={bulkGroupValue.trim()} />}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Leads Table */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
+                {canSelect && (
+                  <th className="p-3.5 pl-5 w-10">
+                    <input
+                      type="checkbox"
+                      checked={allPageSelected}
+                      onChange={toggleSelectPage}
+                      title={allPageSelected ? 'Deselect page' : 'Select all on this page'}
+                      className="rounded border-slate-300 text-violet-600 focus:ring-violet-500 cursor-pointer"
+                    />
+                  </th>
+                )}
                 <th className="p-3.5 pl-5 w-12 max-md:sticky max-md:left-0 max-md:z-20 max-md:bg-slate-50 max-md:dark:bg-[#162234]">#</th>
                 <th className="p-3.5 max-md:sticky max-md:left-12 max-md:z-20 max-md:bg-slate-50 max-md:dark:bg-[#162234]">Company Name</th>
                 <th className="p-3.5">Contact Person</th>
@@ -469,7 +691,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
               {filteredLeads.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="p-8 text-center text-slate-500">
+                  <td colSpan={canSelect ? 11 : 10} className="p-8 text-center text-slate-500">
                     {listView === 'won'
                       ? 'No won leads pending conversion. Converted customers live under Customers.'
                       : 'No leads found matching criteria.'}
@@ -481,8 +703,26 @@ export const LeadsList: React.FC<LeadsListProps> = ({
                   return (
                     <tr
                       key={lead.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors group"
+                      onClick={(e) => {
+                        const target = e.target as HTMLElement;
+                        if (target.tagName !== 'BUTTON' && target.tagName !== 'INPUT' && target.tagName !== 'A') {
+                          onSelectLead(lead);
+                        }
+                      }}
+                      className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors group ${
+                        selectedIds.has(lead.id) ? 'bg-violet-50/70 dark:bg-violet-950/30' : ''
+                      }`}
                     >
+                      {canSelect && (
+                        <td className="p-3.5 pl-5 w-10" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(lead.id)}
+                            onChange={() => toggleSelect(lead.id)}
+                            className="rounded border-slate-300 text-violet-600 focus:ring-violet-500 cursor-pointer"
+                          />
+                        </td>
+                      )}
                       <td className="p-3.5 pl-5 font-mono text-slate-400 font-medium max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-white max-md:dark:bg-slate-900 max-md:group-hover:bg-slate-50 max-md:group-hover:dark:bg-slate-800">{numStr}</td>
                       <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100 max-md:sticky max-md:left-12 max-md:z-10 max-md:bg-white max-md:dark:bg-slate-900 max-md:group-hover:bg-slate-50 max-md:group-hover:dark:bg-slate-800">
                         <button
@@ -493,6 +733,9 @@ export const LeadsList: React.FC<LeadsListProps> = ({
                         </button>
                         <div className="text-[10px] text-slate-400 font-normal">
                           {lead.city ? `${lead.city}, ${lead.state || ''}` : lead.industry || ''}
+                        </div>
+                        <div className="mt-1">
+                          <LeadGroupTag group={lead.group} size="xs" />
                         </div>
                         {listView === 'won' && (
                           <div className="mt-0.5">

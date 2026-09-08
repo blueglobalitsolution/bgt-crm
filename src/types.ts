@@ -245,6 +245,8 @@ export interface Lead {
   city?: string;
   state?: string;
   industry?: string;
+  /** Free-form group/category label used to separate lead lists (e.g. Doctors, Hotels). */
+  group?: string;
   interestedServices: string[];
   leadSource: string;
   estimatedBudget?: string;

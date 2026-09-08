@@ -8,6 +8,9 @@ import { getLocalToday, getLocalNowTime } from '../utils/auditFormat';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { ClientFormModal } from './ClientFormModal';
 import { AddActivityModal } from './AddActivityModal';
+import { LeadGroupPicker } from './LeadGroupPicker';
+import { LeadGroupTag } from './LeadGroupTag';
+import { collectGroups } from '../utils/leadGroups';
 import {
   X,
   Phone,
@@ -40,6 +43,7 @@ import {
   StickyNote,
   Bell,
   ClipboardList,
+  Tag,
 } from 'lucide-react';
 
 interface LeadDetailDrawerProps {
@@ -61,6 +65,7 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
 
   const { updateLead, addActivity, completeFollowup, scheduleFollowup, deleteLead, refreshLeads, leads } = useCRM();
   const { can } = useAuth();
+  const canEditGroup = can('leads.edit');
 
   // Read the freshest lead from context so live mutations (notes, follow-ups,
   // status changes) show up immediately instead of after a refresh.
@@ -71,6 +76,9 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
   const [showReschedule, setShowReschedule] = useState(false);
   const [clientModalOpen, setClientModalOpen] = useState(false);
   const [activityModalOpen, setActivityModalOpen] = useState(false);
+  const [showGroupEditor, setShowGroupEditor] = useState(false);
+  const [groupDraft, setGroupDraft] = useState('');
+  const existingGroups = collectGroups(leads);
 
   const { website: linkedWebsite } = useWebsiteForUrl(liveLead.website);
 
@@ -133,6 +141,17 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
     setShowReschedule(false);
   };
 
+  const openGroupEditor = () => {
+    setGroupDraft(liveLead.group || '');
+    setShowGroupEditor(true);
+  };
+
+  const saveGroup = async () => {
+    const group = groupDraft.trim();
+    await updateLead(liveLead.id, { group: group || undefined });
+    setShowGroupEditor(false);
+  };
+
   // Activity Icon Helper
   const getActivityIcon = (type: ActivityLog['type']) => {
     switch (type) {
@@ -192,6 +211,7 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
               <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
                 {liveLead.priority === 'Hot' ? '🔥 Hot Priority' : liveLead.priority === 'Warm' ? '🟡 Warm' : 'Cold'}
               </span>
+              <LeadGroupTag group={liveLead.group} size="xs" />
               <span className="text-xs text-slate-400 font-medium">Source: {liveLead.leadSource}</span>
             </div>
             <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight truncate">
@@ -202,6 +222,38 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
               <span>•</span>
               <span>Assigned: <strong>{liveLead.assignedTo || 'Unassigned'}</strong></span>
             </p>
+
+            {showGroupEditor && canEditGroup ? (
+              <div className="mt-2 flex items-center gap-2">
+                <LeadGroupPicker
+                  value={groupDraft}
+                  onChange={setGroupDraft}
+                  suggestions={existingGroups}
+                  placeholder="e.g. Doctors, Hotels…"
+                  className="flex-1 max-w-xs"
+                />
+                <button
+                  onClick={saveGroup}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-blue-600 hover:bg-blue-500 text-white transition-colors cursor-pointer"
+                >
+                  Save
+                </button>
+                <button
+                  onClick={() => setShowGroupEditor(false)}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : canEditGroup ? (
+              <button
+                onClick={openGroupEditor}
+                className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 transition-colors cursor-pointer"
+              >
+                <Tag className="w-3.5 h-3.5" />
+                <span>{liveLead.group ? 'Change group' : 'Set group / category'}</span>
+              </button>
+            ) : null}
             {liveLead.contacts && liveLead.contacts.length > 0 && (
               <div className="mt-2 space-y-1">
                 {liveLead.contacts.map((c) => (

@@ -30,6 +30,8 @@ export const DatacenterView: React.FC = () => {
   const [rows, setRows] = useState<ArchivedRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -61,6 +63,15 @@ export const DatacenterView: React.FC = () => {
       );
     });
   }, [rows, searchTerm]);
+
+  // Reset to page 1 whenever the search changes.
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const handleRestore = async (row: ArchivedRow) => {
     try {
@@ -168,44 +179,48 @@ export const DatacenterView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-                {filtered.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="p-8 text-center text-slate-500">
-                      No archived records match the search.
-                    </td>
-                  </tr>
-                ) : loading ? (
+                {loading ? (
                   <tr>
                     <td colSpan={7} className="p-8 text-center text-slate-400">
                       <Loader2 className="w-6 h-6 animate-spin mx-auto" />
                     </td>
                   </tr>
+                ) : filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="p-8 text-center text-slate-500">
+                      No archived records match the search.
+                    </td>
+                  </tr>
                 ) : (
-                  filtered.map((row) => {
+                  pagedRows.map((row) => {
                     const d = row.data || {};
                     return (
                       <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="p-3 pl-4">
-                          <span className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                            <Building2 className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                            {d.companyName || 'Unknown'}
+                        <td className="p-3 pl-4 min-w-0 break-words [overflow-wrap:anywhere]">
+                          <span className="font-bold text-slate-900 dark:text-slate-100 flex items-start gap-1.5">
+                            <Building2 className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" />
+                            <span className="min-w-0">{d.companyName || 'Unknown'}</span>
                           </span>
                           {d.website && (
                             <a
                               href={d.website.startsWith('http') ? d.website : `https://${d.website}`}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-[10px] text-slate-400 hover:text-blue-600 flex items-center gap-1"
+                              className="text-[10px] text-slate-400 hover:text-blue-600 flex items-center gap-1 min-w-0"
                             >
-                              <Globe className="w-2.5 h-2.5" />
-                              {d.website}
+                              <Globe className="w-2.5 h-2.5 shrink-0" />
+                              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{d.website}</span>
                             </a>
                           )}
                         </td>
-                        <td className="p-3">{d.contactPerson || '—'}</td>
-                        <td className="p-3">
+                        <td className="p-3 min-w-0 break-words [overflow-wrap:anywhere]">{d.contactPerson || '—'}</td>
+                        <td className="p-3 min-w-0 break-words [overflow-wrap:anywhere]">
                           <div className="font-medium">{d.mobile || '—'}</div>
-                          <div className="text-[10px] text-slate-400">{d.email || ''}</div>
+                          {d.email && (
+                            <div className="text-[10px] text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">
+                              {d.email}
+                            </div>
+                          )}
                         </td>
                         <td className="p-3">
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
@@ -246,6 +261,52 @@ export const DatacenterView: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          {/* Pagination (same layout as the Leads page) */}
+          {filtered.length > pageSize && (
+            <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-[11px] text-slate-500">
+                Showing{' '}
+                <strong>
+                  {filtered.length === 0 ? 0 : (safePage - 1) * pageSize + 1}–
+                  {Math.min(safePage * pageSize, filtered.length)}
+                </strong>{' '}
+                of <strong>{filtered.length}</strong>
+              </span>
+              <div className="flex items-center gap-2">
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="text-[11px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 dark:text-slate-100"
+                >
+                  <option value={25}>25 / page</option>
+                  <option value={50}>50 / page</option>
+                  <option value={100}>100 / page</option>
+                  <option value={250}>250 / page</option>
+                </select>
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage <= 1}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                >
+                  ← Prev
+                </button>
+                <span className="text-[11px] text-slate-500 font-mono">
+                  {safePage} / {totalPages}
+                </span>
+                <button
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safePage >= totalPages}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                >
+                  Next →
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
