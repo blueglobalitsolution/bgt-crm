@@ -696,7 +696,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
               {filteredLeads.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="p-8 text-center text-slate-500">
+                  <td colSpan={canSelect ? 12 : 11} className="p-8 text-center text-slate-500">
                     {listView === 'won'
                       ? 'No won leads pending conversion. Converted customers live under Customers.'
                       : 'No leads found matching criteria.'}
@@ -707,21 +707,40 @@ export const LeadsList: React.FC<LeadsListProps> = ({
                   const numStr = ((safePage - 1) * pageSize + idx + 1).toString().padStart(2, '0');
                   const lbl = lead.labelId ? labelMap.get(lead.labelId) : undefined;
                   const rowBg = lbl ? { backgroundColor: lbl.color + '1a' } : undefined;
+                  const isSelected = selectedIds.has(lead.id);
+                  const cellBg = isSelected ? undefined : rowBg;
                   return (
                     <tr
                       key={lead.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors group"
-                      style={rowBg}
+                      className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors group ${
+                        isSelected ? 'bg-violet-50/70 dark:bg-violet-950/30' : ''
+                      }`}
+                      style={isSelected ? undefined : rowBg}
                     >
+                      {canSelect && (
+                        <td
+                          className="p-3.5 pl-5 w-10"
+                          style={cellBg}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelect(lead.id)}
+                            title={`Select ${lead.companyName}`}
+                            className="rounded border-slate-300 text-violet-600 focus:ring-violet-500 cursor-pointer"
+                          />
+                        </td>
+                      )}
                       <td
                         className="p-3.5 pl-5 font-mono text-slate-400 font-medium max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-white max-md:dark:bg-slate-900 max-md:group-hover:bg-slate-50 max-md:group-hover:dark:bg-slate-800"
-                        style={rowBg}
+                        style={cellBg}
                       >
                         {numStr}
                       </td>
                       <td
                         className="p-3.5 font-bold text-slate-900 dark:text-slate-100 max-md:sticky max-md:left-12 max-md:z-10 max-md:bg-white max-md:dark:bg-slate-900 max-md:group-hover:bg-slate-50 max-md:group-hover:dark:bg-slate-800"
-                        style={rowBg}
+                        style={cellBg}
                       >
                         <div className="flex items-center gap-2.5">
                           {lead.images && lead.images.length > 0 && <LeadImageThumb src={lead.images[0]} />}
