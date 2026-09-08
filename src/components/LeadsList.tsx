@@ -42,7 +42,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
   onOpenAddLead,
 }) => {
   const { leads, deleteLead, updateLead, setActiveTab } = useCRM();
-  const { users, can, isAdmin } = useAuth();
+  const { users, can, isAdmin, user } = useAuth();
   const { labels: leadLabels } = useLeadLabels();
   const labelMap = new Map(leadLabels.map((l) => [l.id, l]));
 

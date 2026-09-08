@@ -43,6 +43,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
   const { addLead, updateLead, leads } = useCRM();
   const { users, isAdmin } = useAuth();
   const { labels: leadLabels } = useLeadLabels();
+  const existingGroups = collectGroups(leads);
 
   useEscapeClose(onClose, isOpen);
 

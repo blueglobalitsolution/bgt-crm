@@ -67,6 +67,7 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
 
   const { updateLead, addActivity, completeFollowup, scheduleFollowup, deleteLead, refreshLeads, leads } = useCRM();
   const { can } = useAuth();
+  const canEditGroup = can('leads.edit');
   const { labels: leadLabels } = useLeadLabels();
 
   // Read the freshest lead from context so live mutations (notes, follow-ups,
