@@ -29,6 +29,15 @@ const fieldLabels: { key: keyof ExtractedBusinessInfo; label: string }[] = [
   { key: 'reviewCount', label: 'Review Count' },
 ];
 
+const socialLabels: { key: keyof NonNullable<ExtractedBusinessInfo['socialMedia']>; label: string }[] = [
+  { key: 'instagram', label: 'Instagram URL' },
+  { key: 'facebook', label: 'Facebook URL' },
+  { key: 'linkedin', label: 'LinkedIn URL' },
+  { key: 'youtube', label: 'YouTube URL' },
+  { key: 'twitter', label: 'Twitter / X URL' },
+  { key: 'whatsapp', label: 'WhatsApp URL' },
+];
+
 export const BusinessIntelConfirmModal: React.FC<BusinessIntelConfirmModalProps> = ({
   isOpen,
   loading,
@@ -55,6 +64,10 @@ export const BusinessIntelConfirmModal: React.FC<BusinessIntelConfirmModalProps>
     }));
   };
 
+  const setSocial = (key: keyof NonNullable<ExtractedBusinessInfo['socialMedia']>, value: string) => {
+    setDraft((d) => ({ ...d, socialMedia: { ...(d.socialMedia || {}), [key]: value } }));
+  };
+
   const rating = typeof draft.rating === 'number' ? draft.rating.toFixed(1) : '';
   const reviewCount = draft.reviewCount != null ? String(draft.reviewCount) : '';
 
@@ -63,7 +76,11 @@ export const BusinessIntelConfirmModal: React.FC<BusinessIntelConfirmModalProps>
       .map((f) => ({ ...f, value: draft[f.key] as string | undefined }))
       .filter((f) => f.value !== undefined && f.value !== '');
 
-    if (fields.length === 0) {
+    const socialFields = socialLabels
+      .map((f) => ({ ...f, value: draft.socialMedia?.[f.key] }))
+      .filter((f) => f.value !== undefined && f.value !== '');
+
+    if (fields.length === 0 && socialFields.length === 0) {
       return (
         <div className="flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-xl p-3">
           <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -88,6 +105,27 @@ export const BusinessIntelConfirmModal: React.FC<BusinessIntelConfirmModalProps>
             />
           </div>
         ))}
+        {socialFields.length > 0 && (
+          <>
+            <div className="sm:col-span-2 mt-1">
+              <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                Social Media
+              </p>
+            </div>
+            {socialFields.map((f) => (
+              <div key={f.key} className="sm:col-span-2">
+                <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">
+                  {f.label}
+                </label>
+                <input
+                  value={f.value || ''}
+                  onChange={(e) => setSocial(f.key, e.target.value)}
+                  className="w-full text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2.5 focus:ring-2 focus:ring-blue-500 dark:text-slate-100"
+                />
+              </div>
+            ))}
+          </>
+        )}
       </div>
     );
   };
@@ -126,7 +164,7 @@ export const BusinessIntelConfirmModal: React.FC<BusinessIntelConfirmModalProps>
             <div className="flex flex-col items-center justify-center py-10 gap-3">
               <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                {source === 'image' ? 'Analyzing image…' : 'Looking up business on Google Maps…'}
+                {source === 'image' ? 'Analyzing image…' : 'Looking up business on the web…'}
               </p>
             </div>
           ) : error ? (

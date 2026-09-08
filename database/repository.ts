@@ -1014,6 +1014,92 @@ export function clearServerLeads(): number {
   return Number(result.changes);
 }
 
+// ─── Lead labels (WhatsApp-style colored tags) ──────────────────────────────
+
+export interface LeadLabelRow {
+  id: string;
+  name: string;
+  color: string;
+  createdAt: string;
+}
+
+const DEFAULT_LEAD_LABELS: Array<{ name: string; color: string }> = [
+  { name: 'New Customer', color: '#0a84ff' },
+  { name: 'Important Customer', color: '#ffcd00' },
+  { name: 'VIP Customer', color: '#30b95c' },
+  { name: 'Follow-up', color: '#a34bff' },
+  { name: 'Not Interested', color: '#ef3340' },
+  { name: 'Pending Payment', color: '#ff8000' },
+  { name: 'High Value', color: '#ff5ca8' },
+  { name: 'Won', color: '#12b3a8' },
+];
+
+export function seedDefaultLabels(): number {
+  const db = getDb();
+  const count = db.prepare('SELECT COUNT(*) AS c FROM lead_labels').get() as { c: number };
+  if (Number(count.c) > 0) return 0;
+  const insert = db.prepare('INSERT INTO lead_labels (id, name, color) VALUES (?, ?, ?)');
+  let created = 0;
+  for (const lbl of DEFAULT_LEAD_LABELS) {
+    insert.run(`lbl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, lbl.name, lbl.color);
+    created++;
+  }
+  return created;
+}
+
+export function listLabels(): LeadLabelRow[] {
+  const rows = getDb()
+    .prepare('SELECT id, name, color, created_at AS createdAt FROM lead_labels ORDER BY name')
+    .all() as Array<{ id: string; name: string; color: string; createdAt: string }>;
+  return rows;
+}
+
+export function getLabel(id: string): LeadLabelRow | null {
+  const row = getDb()
+    .prepare('SELECT id, name, color, created_at AS createdAt FROM lead_labels WHERE id = ?')
+    .get(id) as { id: string; name: string; color: string; createdAt: string } | undefined;
+  return row || null;
+}
+
+/** Return the label already using the given color (optionally excluding one id). */
+export function labelUsingColor(color: string, excludeId?: string): LeadLabelRow | null {
+  const rows = listLabels();
+  const target = String(color).trim().toLowerCase();
+  return rows.find((l) => l.id !== excludeId && l.color.toLowerCase() === target) || null;
+}
+
+/** Return the label already using the given name (case-insensitive, optional exclude). */
+export function labelUsingName(name: string, excludeId?: string): LeadLabelRow | null {
+  const rows = listLabels();
+  const target = String(name).trim().toLowerCase();
+  return rows.find((l) => l.id !== excludeId && l.name.toLowerCase() === target) || null;
+}
+
+export function createLabel(name: string, color: string): LeadLabelRow {
+  const id = `lbl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  getDb().prepare('INSERT INTO lead_labels (id, name, color) VALUES (?, ?, ?)').run(id, name, color);
+  return getLabel(id)!;
+}
+
+export function updateLabel(id: string, name: string, color: string): LeadLabelRow | null {
+  getDb().prepare('UPDATE lead_labels SET name = ?, color = ? WHERE id = ?').run(name, color, id);
+  return getLabel(id);
+}
+
+export function deleteLabel(id: string): void {
+  getDb().prepare('DELETE FROM lead_labels WHERE id = ?').run(id);
+}
+
+export function clearLabelFromLeads(labelId: string): void {
+  const leads = listServerLeads();
+  for (const lead of leads) {
+    if (lead && lead.labelId === labelId) {
+      delete lead.labelId;
+      upsertServerLead(lead);
+    }
+  }
+}
+
 export function serverLeadCount(): number {
   return (getDb().prepare('SELECT COUNT(*) AS n FROM leads').get() as any).n;
 }
@@ -1073,10 +1159,29 @@ export function backupDatabase(): string | null {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const dest = path.join(backupsDir, `crm-${stamp}.db`).replace(/\\/g, '/');
     getDb().exec(`VACUUM INTO '${dest}'`);
+    pruneOldBackups(backupsDir);
     return dest;
   } catch (e) {
     console.error('Backup failed', e);
     return null;
+  }
+}
+
+/** Keep only the newest MAX_BACKUPS crm-*.db snapshots in the backups directory. */
+const MAX_BACKUPS = 20;
+
+function pruneOldBackups(backupsDir: string): void {
+  try {
+    const snapshots = fs
+      .readdirSync(backupsDir)
+      .filter((f) => /^crm-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db$/.test(f))
+      .map((f) => path.join(backupsDir, f))
+      .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+    for (const old of snapshots.slice(MAX_BACKUPS)) {
+      fs.rmSync(old, { force: true });
+    }
+  } catch {
+    /* best-effort cleanup */
   }
 }
 

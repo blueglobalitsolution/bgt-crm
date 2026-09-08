@@ -16,12 +16,16 @@ import { useAuth } from '../context/AuthContext';
 import { getLocalToday, getLocalNowTime } from '../utils/auditFormat';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useBusinessIntel } from '../hooks/useBusinessIntel';
+import { useLeadLabels } from '../hooks/useLeadLabels';
 import { BusinessIntelConfirmModal } from './BusinessIntelConfirmModal';
 import { ContactsEditor } from './ContactsEditor';
 import { LeadGroupPicker } from './LeadGroupPicker';
 import { collectGroups } from '../utils/leadGroups';
 import { externalHref } from '../utils/url';
-import { X, Save, Building2, User, Phone, Mail, Globe, Sparkles, Image as ImageIcon, MapPin } from 'lucide-react';
+import { compressImage, fileToDataUrl } from '../utils/image';
+import { X, Save, Building2, User, Phone, Mail, Globe, Sparkles, Image as ImageIcon, ImagePlus, Upload, MapPin } from 'lucide-react';
+
+const MAX_PHOTOS = 5;
 
 interface LeadFormModalProps {
   isOpen: boolean;
@@ -38,7 +42,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
 
   const { addLead, updateLead, leads } = useCRM();
   const { users, isAdmin } = useAuth();
-  const existingGroups = collectGroups(leads);
+  const { labels: leadLabels } = useLeadLabels();
 
   useEscapeClose(onClose, isOpen);
 
@@ -47,7 +51,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
     loading: intelLoading,
     error: intelError,
     extractFromImage,
-    extractFromGMB,
+    extractFromUrl,
     clearError: clearIntelError,
   } = useBusinessIntel();
   const [intelOpen, setIntelOpen] = useState(false);
@@ -74,11 +78,11 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
 
   const handleGmbImport = async () => {
     if (!gmbUrl.trim()) {
-      alert('Please paste a Google Maps / My Business link first.');
+      alert('Please paste a Google Maps / website / share link first.');
       return;
     }
     openIntel('gmb');
-    const data = await extractFromGMB(gmbUrl.trim());
+    const data = await extractFromUrl(gmbUrl.trim());
     if (data) setIntelData(data);
   };
 
@@ -104,6 +108,11 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
         else if (low.includes('youtube')) setYoutubeUrl(link);
       });
     }
+    if (data.socialMedia?.instagram) setInstagramUrl(data.socialMedia.instagram);
+    if (data.socialMedia?.facebook) setFacebookUrl(data.socialMedia.facebook);
+    if (data.socialMedia?.linkedin) setLinkedinUrl(data.socialMedia.linkedin);
+    if (data.socialMedia?.youtube) setYoutubeUrl(data.socialMedia.youtube);
+    if (data.socialMedia?.whatsapp) setWhatsappUrl(data.socialMedia.whatsapp);
     if (data.services && data.services.length > 0) {
       setInterestedServices((prev) => {
         const merged = [...prev];
@@ -141,7 +150,9 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
   const [group, setGroup] = useState('');
 
   const [interestedServices, setInterestedServices] = useState<string[]>(['Website Development', 'SEO']);
+  const [newService, setNewService] = useState('');
   const [leadSource, setLeadSource] = useState<string>('Website');
+  const [labelId, setLabelId] = useState('');
   const [estimatedBudget, setEstimatedBudget] = useState('');
   const [expectedValue, setExpectedValue] = useState<number>(0);
   const [assignedTo, setAssignedTo] = useState<string>('Unassigned');
@@ -177,6 +188,54 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
   const [whatsappWidget, setWhatsappWidget] = useState('');
   const [liveChat, setLiveChat] = useState('');
 
+  // Optional lead photos (compressed data-URLs)
+  const [photos, setPhotos] = useState<string[]>([]);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  const addPhotoFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files || []);
+    const room = MAX_PHOTOS - photos.length;
+    if (room <= 0) {
+      alert(`You can add up to ${MAX_PHOTOS} photos per lead.`);
+      return;
+    }
+    const picked = list.filter((f) => f.type.startsWith('image/')).slice(0, room);
+    if (picked.length === 0) return;
+    const added: string[] = [];
+    for (const f of picked) {
+      try {
+        const raw = await fileToDataUrl(f);
+        const compressed = await compressImage(raw);
+        added.push(compressed);
+      } catch {
+        /* skip unreadable files */
+      }
+    }
+    if (added.length) setPhotos((prev) => [...prev, ...added].slice(0, MAX_PHOTOS));
+  };
+
+  const handlePhotoInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) addPhotoFiles(e.target.files);
+    e.target.value = '';
+  };
+
+  const handlePhotoPaste = (e: React.ClipboardEvent) => {
+    const items: DataTransferItem[] = e.clipboardData ? Array.from(e.clipboardData.items) : [];
+    const images = items
+      .filter((it) => it.type.startsWith('image/'))
+      .map((it) => it.getAsFile())
+      .filter((f): f is File => !!f);
+    if (images.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      addPhotoFiles(images);
+    }
+  };
+
+  const removePhoto = (index: number) => {
+    setPhotos((prev) => prev.filter((_, i) => i !== index));
+  };
+
   useEffect(() => {
     if (leadToEdit) {
       setCompanyName(leadToEdit.companyName || '');
@@ -192,6 +251,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       setGroup(leadToEdit.group || '');
       setInterestedServices(leadToEdit.interestedServices || []);
       setLeadSource(leadToEdit.leadSource || 'Website');
+      setLabelId(leadToEdit.labelId || '');
       setEstimatedBudget(leadToEdit.estimatedBudget || '');
       setExpectedValue(leadToEdit.expectedValue || 0);
       setAssignedTo(leadToEdit.assignedTo || 'Unassigned');
@@ -219,6 +279,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       setMetaPixel(leadToEdit.metaPixel || '');
       setWhatsappWidget(leadToEdit.whatsappWidget || '');
       setLiveChat(leadToEdit.liveChat || '');
+      setPhotos(leadToEdit.images || []);
     } else {
       // Reset form
       setCompanyName('');
@@ -233,7 +294,9 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       setIndustry('');
       setGroup('');
       setInterestedServices(['Website Development', 'SEO']);
+      setNewService('');
       setLeadSource('Website');
+      setLabelId('');
       setEstimatedBudget('');
       setExpectedValue(0);
       setAssignedTo('Unassigned');
@@ -261,6 +324,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       setMetaPixel('');
       setWhatsappWidget('');
       setLiveChat('');
+      setPhotos([]);
     }
   }, [leadToEdit, isOpen]);
 
@@ -270,6 +334,14 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
     } else {
       setInterestedServices([...interestedServices, srv]);
     }
+  };
+
+  const addService = () => {
+    const s = newService.trim();
+    if (s && !interestedServices.includes(s)) {
+      setInterestedServices([...interestedServices, s]);
+    }
+    setNewService('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -293,6 +365,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       group: group.trim() || undefined,
       interestedServices,
       leadSource,
+      labelId: labelId || undefined,
       estimatedBudget,
       expectedValue: Number(expectedValue) || 0,
       assignedTo,
@@ -320,6 +393,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       metaPixel: metaPixel.trim(),
       whatsappWidget: whatsappWidget.trim(),
       liveChat: liveChat.trim(),
+      images: photos,
     };
 
     if (leadToEdit) {
@@ -353,7 +427,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
         </div>
 
         {/* Modal Body Form */}
-        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-6">
+        <form onSubmit={handleSubmit} onPaste={handlePhotoPaste} className="p-6 overflow-y-auto space-y-6">
           {/* Business Intelligence Import */}
           <div className="bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/50 rounded-xl p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -362,7 +436,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
                 Auto-fill Business Info
               </h4>
               <span className="text-[10px] text-indigo-500 dark:text-indigo-400">
-                Upload an image or paste a Google Maps link
+                Upload an image or paste a Google Maps / website link
               </span>
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
@@ -388,7 +462,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
                   value={gmbUrl}
                   onChange={(e) => setGmbUrl(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleGmbImport()}
-                  placeholder="Paste Google Maps / My Business link…"
+                  placeholder="Paste Google Maps / website / share link…"
                   className="flex-1 min-w-0 w-full text-xs rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 p-2.5 focus:ring-2 focus:ring-indigo-500 dark:text-slate-100"
                 />
                 <button
@@ -404,7 +478,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
             </div>
             {intelLoading && (
               <p className="mt-2 text-[10px] text-indigo-500 animate-pulse">
-                {intelSource === 'image' ? 'Analyzing image…' : 'Looking up business on Google Maps…'}
+                {intelSource === 'image' ? 'Analyzing image…' : 'Looking up business on the web…'}
               </p>
             )}
           </div>
@@ -579,6 +653,58 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
                 );
               })}
             </div>
+            {(() => {
+              const otherServices = interestedServices.filter(
+                (s) => !(DIGITAL_MARKETING_SERVICES as readonly string[]).includes(s)
+              );
+              return otherServices.length > 0 ? (
+                <div className="mt-3">
+                  <p className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider mb-1.5">
+                    Hospital Services
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {otherServices.map((s) => (
+                      <span
+                        key={s}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
+                      >
+                        {s}
+                        <button
+                          type="button"
+                          onClick={() => toggleService(s)}
+                          title={`Remove ${s}`}
+                          className="text-indigo-400 hover:text-rose-500 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : null;
+            })()}
+            <div className="mt-3 flex items-center gap-2">
+              <input
+                type="text"
+                value={newService}
+                onChange={(e) => setNewService(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addService();
+                  }
+                }}
+                placeholder="Add another service…"
+                className="flex-1 min-w-0 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2.5 focus:ring-2 focus:ring-blue-500 dark:text-slate-100"
+              />
+              <button
+                type="button"
+                onClick={addService}
+                className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
+              >
+                Add
+              </button>
+            </div>
           </div>
 
           <hr className="border-slate-100 dark:border-slate-800" />
@@ -642,6 +768,35 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Label
+                </label>
+                <select
+                  value={labelId}
+                  onChange={(e) => setLabelId(e.target.value)}
+                  className="w-full text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2.5 focus:ring-2 focus:ring-blue-500 dark:text-slate-100"
+                >
+                  <option value="">— No label —</option>
+                  {leadLabels.map((lbl) => (
+                    <option key={lbl.id} value={lbl.id}>
+                      {lbl.name}
+                    </option>
+                  ))}
+                </select>
+                {labelId && (
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    <span
+                      className="w-3.5 h-3.5 rounded-full ring-1 ring-black/10"
+                      style={{ background: leadLabels.find((l) => l.id === labelId)?.color || '#0a84ff' }}
+                    />
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                      {leadLabels.find((l) => l.id === labelId)?.name}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -818,6 +973,58 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
                   <input value={youtubeUrl} onChange={(e) => setYoutubeUrl(e.target.value)} className={inputCls} placeholder="https://youtube.com/..." />
                 </Field>
               </div>
+            </div>
+          </div>
+
+          <hr className="border-slate-100 dark:border-slate-800" />
+
+          {/* Section 7: Lead Photos (Optional) */}
+          <div>
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+              Photos (Optional)
+            </h3>
+            <p className="text-[10px] text-slate-400 mb-3">
+              Upload images from your device or paste from clipboard (Ctrl+V). Up to {MAX_PHOTOS} photos.
+            </p>
+            <input
+              type="file"
+              ref={photoInputRef}
+              accept="image/*"
+              multiple
+              onChange={handlePhotoInput}
+              className="hidden"
+            />
+            <div className="flex flex-wrap gap-2">
+              {photos.map((src, i) => (
+                <div key={i} className="relative group">
+                  <img
+                    src={src}
+                    alt={`Photo ${i + 1}`}
+                    className="w-20 h-20 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-slate-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removePhoto(i)}
+                    title="Remove photo"
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center shadow hover:bg-rose-600"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+              {photos.length < MAX_PHOTOS && (
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  title="Add photo"
+                  className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-600 flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-blue-500 hover:border-blue-400 transition-colors"
+                >
+                  <ImagePlus className="w-5 h-5" />
+                  <span className="text-[9px] font-medium">
+                    {photos.length}/{MAX_PHOTOS}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
 

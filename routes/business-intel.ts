@@ -3,6 +3,7 @@ import multer from 'multer';
 import { GoogleGenAI } from '@google/genai';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
 import { requireAuth } from '../middleware/auth';
 import { listServerLeads } from '../database/repository';
 import { callDeepSeekJSON } from '../src/utils/deepseek';
@@ -155,6 +156,12 @@ async function resolveRedirects(raw: string): Promise<string> {
   }
 }
 
+const COORDS_PATTERN = /^[-+]?\d{1,2}(?:\.\d+)?\s*,\s*[-+]?\d{1,3}(?:\.\d+)?$/;
+
+function looksLikeCoordinates(value: string): boolean {
+  return COORDS_PATTERN.test((value || '').trim());
+}
+
 function parseMapsUrl(raw: string): { placeId?: string; query?: string; lat?: number; lng?: number } {
   const url = raw.trim();
   const out: { placeId?: string; query?: string; lat?: number; lng?: number } = {};
@@ -171,6 +178,13 @@ function parseMapsUrl(raw: string): { placeId?: string; query?: string; lat?: nu
   if (coords) {
     out.lat = Number(coords[1]);
     out.lng = Number(coords[2]);
+  } else {
+    // Coordinates in the path: /place/<lat>,<lng>
+    const pathCoords = url.match(/\/place\/(-?[\d.]+),(-?[\d.]+)/);
+    if (pathCoords) {
+      out.lat = Number(pathCoords[1]);
+      out.lng = Number(pathCoords[2]);
+    }
   }
 
   // Query param "?q=..."
@@ -184,10 +198,81 @@ function parseMapsUrl(raw: string): { placeId?: string; query?: string; lat?: nu
   const slug = url.match(/\/place\/([^/?]+)/i)?.[1];
   if (slug) {
     const name = decodeURIComponent(slug).replace(/[+_-]+/g, ' ').replace(/\s+/g, ' ').trim();
-    out.query = name;
+    if (name && !looksLikeCoordinates(name)) {
+      out.query = name;
+    }
   }
 
   return out;
+}
+
+/** Google sometimes bot-blocks share links with a /sorry page; the real target lives in `continue`. */
+function recoverFromGoogleBlock(raw: string): { url?: string; name?: string } {
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.replace(/^www\./i, '');
+    if (!/^google\.com$/i.test(host) && !host.endsWith('.google.com')) return {};
+    if (!/\/sorry\//i.test(u.pathname)) return {};
+    const cont = u.searchParams.get('continue');
+    if (!cont) return {};
+    const target = new URL(cont);
+    if (/\/maps\//i.test(target.pathname)) {
+      return { url: cont };
+    }
+    const q = target.searchParams.get('q');
+    if (q) {
+      const name = q.replace(/\|.*$/, '').trim() || q.trim();
+      if (name && !looksLikeCoordinates(name)) return { name };
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+const NON_BUSINESS_DOMAINS = new Set([
+  'google.com',
+  'google.co.in',
+  'google.com.hk',
+  'share.google',
+  'share.google.com',
+  'goo.gl',
+  'g.co',
+  'youtube.com',
+  'm.youtube.com',
+  'youtu.be',
+  'facebook.com',
+  'instagram.com',
+  'linkedin.com',
+  'twitter.com',
+  'x.com',
+  'pinterest.com',
+  'pinterest.ca',
+  'tiktok.com',
+  'whatsapp.com',
+  'wa.me',
+  't.me',
+  'maps.google.com',
+  'play.google.com',
+  'support.google.com',
+  'developers.google.com',
+  'gstatic.com',
+  'googleusercontent.com',
+  'ggpht.com',
+  'w3.org',
+  'schema.org',
+  'github.com',
+]);
+
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '');
+  } catch {
+    return '';
+  }
 }
 
 /** Find existing leads that likely match the resolved business (name/phone). */
@@ -219,6 +304,16 @@ function findDuplicateLeads(info: Record<string, any>): any[] {
 
 function resolvePythonCommand(): string {
   if (process.env.PYTHON_BIN) return process.env.PYTHON_BIN;
+  // Prefer the project's virtualenv if present (it carries httpx/playwright).
+  const venvPython =
+    process.platform === 'win32'
+      ? path.join(process.cwd(), '.venv', 'Scripts', 'python.exe')
+      : path.join(process.cwd(), '.venv', 'bin', 'python');
+  try {
+    if (existsSync(venvPython)) return venvPython;
+  } catch {
+    /* fall back to system python */
+  }
   return process.platform === 'win32' ? 'python' : 'python3';
 }
 
@@ -244,7 +339,7 @@ function runGmbWorker(url: string, nameHint = ''): Promise<any> {
       } catch {
         /* ignore */
       }
-    }, 45000);
+    }, 75000);
 
     child.on('error', () => {
       clearTimeout(timer);
@@ -262,25 +357,50 @@ function runGmbWorker(url: string, nameHint = ''): Promise<any> {
   });
 }
 
-router.post('/extract-from-gmb', async (req: Request, res: Response) => {
+// ─── POST /api/business-intel/extract ───────────────────────────────────────
+
+router.post('/extract', async (req: Request, res: Response) => {
   try {
     const { url } = req.body || {};
-    if (!url || typeof url !== 'string') {
-      return res.status(400).json({ error: 'A Google Maps / My Business URL is required.' });
+    if (!url || typeof url !== 'string' || !url.trim()) {
+      return res.status(400).json({ error: 'A Google Maps / website / share link is required.' });
     }
 
     if (!process.env.DEEPSEEK_API_KEY) {
       return res.status(500).json({ error: 'DEEPSEEK_API_KEY is not configured on the server.' });
     }
 
-    // Short links (maps.app.goo.gl, etc.) need to be unshortened first.
-    const resolvedUrl = await resolveRedirects(url);
+    // Short links (maps.app.goo.gl, share.google, etc.) need to be unshortened first.
+    const resolved0 = await resolveRedirects(url);
+
+    // Google bot-blocks some share links (share.google/...) with a /sorry page,
+    // but the real target (and business name) is recoverable from `continue`.
+    const recovered = recoverFromGoogleBlock(resolved0);
+    const blockedName = recovered.name || '';
+    const resolvedUrl = recovered.url || resolved0;
+
     const parsed = parseMapsUrl(resolvedUrl);
     const nameFromSlug = parsed.query || '';
     const coordsLine = parsed.lat !== undefined && parsed.lng !== undefined ? `${parsed.lat}, ${parsed.lng}` : '';
 
+    // A Google Maps URL with no business name and no place_id is a dropped pin —
+    // there is nothing to extract. Give the user a clear, actionable error.
+    if (
+      !blockedName &&
+      /google\.com\/maps/i.test(resolvedUrl) &&
+      !nameFromSlug &&
+      !parsed.placeId
+    ) {
+      return res.status(422).json({
+        error:
+          'This looks like a Google Maps dropped-pin link with no business listing. ' +
+          'Please copy the link from the business listing (Share → Copy link) or paste the business website URL directly.',
+      });
+    }
+
     // Business name from a Google Search / share URL (?q=Business+Name).
-    let nameHint = nameFromSlug;
+    let nameHint = blockedName || nameFromSlug;
+    if (nameHint && looksLikeCoordinates(nameHint)) nameHint = '';
     if (!nameHint) {
       try {
         const q = new URL(resolvedUrl).searchParams.get('q');
@@ -289,10 +409,26 @@ router.post('/extract-from-gmb', async (req: Request, res: Response) => {
         /* ignore */
       }
     }
+    if (nameHint && looksLikeCoordinates(nameHint)) nameHint = '';
+
+    // If Google blocked the share link but leaked the business name, point the
+    // worker at a Google Maps place URL so it can render the business panel.
+    let workerResolvedUrl = resolvedUrl;
+    if (blockedName && !/google\.com\/maps/i.test(resolvedUrl)) {
+      workerResolvedUrl = `https://www.google.com/maps/place/?q=${encodeURIComponent(blockedName)}`;
+    }
+
+    if (/\/sorry\//i.test(workerResolvedUrl)) {
+      return res.status(422).json({
+        error:
+          'Google blocked this share link lookup. Please paste the business website URL directly, ' +
+          'or copy the link from the business listing on Google Maps.',
+      });
+    }
 
     // Aggregation pipeline: search DDG for real sources, fetch the business
     // website + aggregator pages, extract phones/emails/social links.
-    const worker = await runGmbWorker(resolvedUrl, nameHint);
+    const worker = await runGmbWorker(workerResolvedUrl, nameHint);
     if (worker.error) {
       console.error('GMB worker error:', worker.error);
     }
@@ -327,7 +463,7 @@ Return ONLY a JSON object with these fields (use empty string / omit fields that
 Do not invent information. If a field is not present, omit it.`;
 
     const userContent = [
-      `Resolved URL: ${resolvedUrl}`,
+      `Resolved URL: ${workerResolvedUrl}`,
       nameHint ? `Name from URL: ${nameHint}` : null,
       coordsLine ? `Coordinates: ${coordsLine}` : null,
       nameAddress ? `Name & address: ${nameAddress}` : null,
@@ -362,6 +498,18 @@ Do not invent information. If a field is not present, omit it.`;
       return toMobile(ten || phones[0]);
     };
 
+    const socialMediaLinks = Array.isArray(parsedJson.socialMediaLinks) ? parsedJson.socialMediaLinks : socialLinks;
+
+    // Map flat social links into the object shape the UI also supports.
+    const socialMedia = {
+      instagram: socialMediaLinks.find((s: string) => /instagram\.com|instagr\.am/i.test(s)),
+      facebook: socialMediaLinks.find((s: string) => /facebook\.com|fb\.com/i.test(s)),
+      linkedin: socialMediaLinks.find((s: string) => /linkedin\.com/i.test(s)),
+      youtube: socialMediaLinks.find((s: string) => /youtube\.com|youtu\.be/i.test(s)),
+      twitter: socialMediaLinks.find((s: string) => /twitter\.com|t\.co/i.test(s)),
+      whatsapp: socialMediaLinks.find((s: string) => /wa\.me|whatsapp\.com/i.test(s)),
+    };
+
     const result = {
       companyName: cleanStr(parsedJson.companyName) ? cleanName(cleanStr(parsedJson.companyName)) : cleanName(nameHint || nameAddress) || undefined,
       contactPerson: cleanStr(parsedJson.contactPerson),
@@ -375,8 +523,9 @@ Do not invent information. If a field is not present, omit it.`;
       industry: cleanStr(parsedJson.industry),
       rating: cleanNum(parsedJson.rating),
       reviewCount: cleanNum(parsedJson.reviewCount),
-      socialMediaLinks: Array.isArray(parsedJson.socialMediaLinks) ? parsedJson.socialMediaLinks : socialLinks,
+      socialMediaLinks,
       services: Array.isArray(parsedJson.services) ? parsedJson.services : [],
+      socialMedia,
       confidence: cleanNum(parsedJson.confidence) ?? (cleanStr(parsedJson.address) || cleanStr(parsedJson.mobile) ? 70 : 45),
       source: 'gmb' as const,
       placeId: cleanStr(parsedJson.placeId),
@@ -387,8 +536,17 @@ Do not invent information. If a field is not present, omit it.`;
     const duplicates = findDuplicateLeads(result);
     res.json({ ...result, duplicates });
   } catch (err: any) {
-    console.error('business-intel gmb extraction error:', err);
-    res.status(500).json({ error: 'Failed to fetch business info from Google Maps', message: err?.message });
+    console.error('business-intel deepseek extraction error:', err);
+    const status = err?.status || 500;
+    const message =
+      status === 400
+        ? err?.message || 'A Google Maps / website / share link is required.'
+        : status === 422
+          ? err?.message || 'Could not resolve a business website from this link.'
+          : status === 502
+            ? err?.message || 'The AI extraction service failed. Please try again.'
+            : 'Failed to extract business information. Please try again.';
+    res.status(status).json({ error: message });
   }
 });
 

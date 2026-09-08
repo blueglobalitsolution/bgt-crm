@@ -119,6 +119,43 @@ def search_duckduckgo(query: str, max_results=8):
     return out
 
 
+def _extract_name_address(html):
+    """Best-effort pull of a 'Name, Address' string from rendered Maps HTML."""
+    if not html:
+        return ""
+    parts = []
+    m = re.search(r'"name"\s*:\s*"([^"]{2,120})"', html)
+    if m:
+        parts.append(m.group(1))
+    m = re.search(r'"streetAddress"\s*:\s*"([^"]+)"', html)
+    if m:
+        parts.append(m.group(1))
+    if not parts:
+        m = re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S)
+        if m:
+            parts.append(re.sub(r"<[^>]+>", "", m.group(1)).strip())
+        m = re.search(r'"address"\s*:\s*"([^"]+)"', html)
+        if m:
+            parts.append(m.group(1))
+    return ", ".join(p for p in parts if p)[:200]
+
+
+def _find_website_in_text(text):
+    """Find a business website domain mentioned in the Maps panel text."""
+    if not text:
+        return None
+    m = re.search(
+        r"(?i)\b(?:https?://)?(?:www\.)?([a-z0-9][a-z0-9-]{1,62}\.(?:co\.in|in|com|org|net|info)(?:/[^\s]*)?)",
+        text,
+    )
+    if not m:
+        return None
+    domain = m.group(1)
+    if "google." in domain or "gstatic" in domain or "goo.gl" in domain:
+        return None
+    return f"https://{domain}"
+
+
 def extract(url: str, name_hint: str = ""):
     final_url = url
     name = name_hint or _extract_name_from_url(url)
@@ -183,9 +220,26 @@ def extract(url: str, name_hint: str = ""):
         if "google.com/maps" in url or "maps.app.goo.gl" in url:
             rendered = fetch.render_page_visible(url)
             browser_text = rendered.get("text") or ""
-            name_address = _extract_name_address(fetch.fetch_html_playwright(url).get("html") or "")
+            maps_html = fetch.fetch_html_playwright(url).get("html") or ""
+            name_address = _extract_name_address(maps_html)
             if browser_text and len(browser_text) > 50:
                 sources.append({"kind": "maps", "url": rendered.get("final_url") or url, "text": browser_text[:12000]})
+                all_emails.extend(_extract_emails(browser_text))
+                all_social.extend(_extract_social_links(maps_html))
+            # If DDG didn't find the official website, look for it on the panel
+            # (e.g. "jayimagingcentre.in") and fetch it for emails/social links.
+            if not website_url:
+                candidate = _find_website_in_text(browser_text)
+                if candidate and "maps." not in candidate:
+                    website_url = candidate
+                    page = _fetch_text(candidate)
+                    if page and page.get("text"):
+                        sources.append({"kind": "website", "url": page["url"], "text": page["text"][:12000]})
+                        all_phones.extend(_extract_phone(page["text"]))
+                        all_emails.extend(_extract_emails(page["text"]))
+                        all_social.extend(_extract_social_links(page.get("html") or ""))
+                        if not website_text:
+                            website_text = page["text"]
     except Exception:
         pass
 

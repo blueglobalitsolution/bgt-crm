@@ -48,7 +48,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({ isOpen, lead, 
     loading: intelLoading,
     error: intelError,
     extractFromImage,
-    extractFromGMB,
+    extractFromUrl,
     clearError: clearIntelError,
   } = useBusinessIntel();
   const [intelOpen, setIntelOpen] = useState(false);
@@ -75,11 +75,11 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({ isOpen, lead, 
 
   const handleGmbImport = async () => {
     if (!gmbUrl.trim()) {
-      alert('Please paste a Google Maps / My Business link first.');
+      alert('Please paste a Google Maps / website / share link first.');
       return;
     }
     openIntel('gmb');
-    const data = await extractFromGMB(gmbUrl.trim());
+    const data = await extractFromUrl(gmbUrl.trim());
     if (data) setIntelData(data);
   };
 

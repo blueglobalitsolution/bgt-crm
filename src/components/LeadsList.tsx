@@ -5,6 +5,8 @@ import { Lead, LeadStatus, LeadPriority, DIGITAL_MARKETING_SERVICES, LEAD_SOURCE
 import { DayPicker } from 'react-day-picker';
 import 'react-day-picker/style.css';
 import { getLocalToday } from '../utils/auditFormat';
+import { useLeadLabels } from '../hooks/useLeadLabels';
+import { LeadImageThumb } from './LeadImages';
 import { auditApi } from '../utils/auditApi';
 import { LeadGroupTag } from './LeadGroupTag';
 import { LeadGroupPicker } from './LeadGroupPicker';
@@ -39,8 +41,10 @@ export const LeadsList: React.FC<LeadsListProps> = ({
   onOpenComm,
   onOpenAddLead,
 }) => {
-  const { leads, deleteLead, setActiveTab, updateLead } = useCRM();
-  const { users, can, isAdmin, user } = useAuth();
+  const { leads, deleteLead, updateLead, setActiveTab } = useCRM();
+  const { users, can, isAdmin } = useAuth();
+  const { labels: leadLabels } = useLeadLabels();
+  const labelMap = new Map(leadLabels.map((l) => [l.id, l]));
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
@@ -682,6 +686,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
                 <th className="p-3.5">Interested Services</th>
                 <th className="p-3.5">Status</th>
                 <th className="p-3.5">Priority</th>
+                <th className="p-3.5">Label</th>
                 <th className="p-3.5">Follow-up</th>
                 <th className="p-3.5">Assigned To</th>
                 <th className="p-3.5">Tech</th>
@@ -691,7 +696,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
               {filteredLeads.length === 0 ? (
                 <tr>
-                  <td colSpan={canSelect ? 11 : 10} className="p-8 text-center text-slate-500">
+                  <td colSpan={11} className="p-8 text-center text-slate-500">
                     {listView === 'won'
                       ? 'No won leads pending conversion. Converted customers live under Customers.'
                       : 'No leads found matching criteria.'}
@@ -700,37 +705,33 @@ export const LeadsList: React.FC<LeadsListProps> = ({
               ) : (
                 pagedLeads.map((lead, idx) => {
                   const numStr = ((safePage - 1) * pageSize + idx + 1).toString().padStart(2, '0');
+                  const lbl = lead.labelId ? labelMap.get(lead.labelId) : undefined;
+                  const rowBg = lbl ? { backgroundColor: lbl.color + '1a' } : undefined;
                   return (
                     <tr
                       key={lead.id}
-                      onClick={(e) => {
-                        const target = e.target as HTMLElement;
-                        if (target.tagName !== 'BUTTON' && target.tagName !== 'INPUT' && target.tagName !== 'A') {
-                          onSelectLead(lead);
-                        }
-                      }}
-                      className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors group ${
-                        selectedIds.has(lead.id) ? 'bg-violet-50/70 dark:bg-violet-950/30' : ''
-                      }`}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors group"
+                      style={rowBg}
                     >
-                      {canSelect && (
-                        <td className="p-3.5 pl-5 w-10" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.has(lead.id)}
-                            onChange={() => toggleSelect(lead.id)}
-                            className="rounded border-slate-300 text-violet-600 focus:ring-violet-500 cursor-pointer"
-                          />
-                        </td>
-                      )}
-                      <td className="p-3.5 pl-5 font-mono text-slate-400 font-medium max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-white max-md:dark:bg-slate-900 max-md:group-hover:bg-slate-50 max-md:group-hover:dark:bg-slate-800">{numStr}</td>
-                      <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100 max-md:sticky max-md:left-12 max-md:z-10 max-md:bg-white max-md:dark:bg-slate-900 max-md:group-hover:bg-slate-50 max-md:group-hover:dark:bg-slate-800">
-                        <button
-                          onClick={() => onSelectLead(lead)}
-                          className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-left"
-                        >
-                          {lead.companyName}
-                        </button>
+                      <td
+                        className="p-3.5 pl-5 font-mono text-slate-400 font-medium max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-white max-md:dark:bg-slate-900 max-md:group-hover:bg-slate-50 max-md:group-hover:dark:bg-slate-800"
+                        style={rowBg}
+                      >
+                        {numStr}
+                      </td>
+                      <td
+                        className="p-3.5 font-bold text-slate-900 dark:text-slate-100 max-md:sticky max-md:left-12 max-md:z-10 max-md:bg-white max-md:dark:bg-slate-900 max-md:group-hover:bg-slate-50 max-md:group-hover:dark:bg-slate-800"
+                        style={rowBg}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          {lead.images && lead.images.length > 0 && <LeadImageThumb src={lead.images[0]} />}
+                          <button
+                            onClick={() => onSelectLead(lead)}
+                            className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-left"
+                          >
+                            {lead.companyName}
+                          </button>
+                        </div>
                         <div className="text-[10px] text-slate-400 font-normal">
                           {lead.city ? `${lead.city}, ${lead.state || ''}` : lead.industry || ''}
                         </div>
@@ -785,6 +786,30 @@ export const LeadsList: React.FC<LeadsListProps> = ({
                         >
                           {lead.priority === 'Hot' ? '🔥 Hot' : lead.priority === 'Warm' ? '🟡 Warm' : '🔵 Cold'}
                         </span>
+                      </td>
+                      <td className="p-3.5">
+                        <div className="flex items-center gap-1.5">
+                          {lbl && (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/10"
+                              style={{ background: lbl.color }}
+                              title={lbl.name}
+                            />
+                          )}
+                          <select
+                            value={lead.labelId || ''}
+                            onChange={(e) => updateLead(lead.id, { labelId: e.target.value || undefined })}
+                            title="Assign label"
+                            className="max-w-[120px] text-[10px] font-semibold rounded-lg border bg-white dark:bg-slate-800 p-1 pr-6 cursor-pointer focus:ring-2 focus:ring-blue-500 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                          >
+                            <option value="">—</option>
+                            {leadLabels.map((l) => (
+                              <option key={l.id} value={l.id}>
+                                {l.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </td>
                       <td className="p-3.5 font-medium">{formatFollowupDate(lead.nextFollowupDate)}</td>
                       <td className="p-3.5 text-slate-600 dark:text-slate-400 font-medium">

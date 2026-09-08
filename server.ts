@@ -12,7 +12,8 @@ import { adminRouter } from './routes/admin';
 import { clientsRouter } from './routes/clients';
 import { followupsRouter } from './routes/followups';
 import { businessIntelRouter } from './routes/business-intel';
-import { seedDefaultData, sweepOrphanedAudits, backupDatabase, seedClientsFromWonLeads, seedClientSubscriptions, migrateLegacyStatuses } from './database/repository';
+import { labelsRouter } from './routes/labels';
+import { seedDefaultData, sweepOrphanedAudits, backupDatabase, seedClientsFromWonLeads, seedClientSubscriptions, migrateLegacyStatuses, seedDefaultLabels } from './database/repository';
 import { getDb } from './database/db';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -20,7 +21,7 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = Number(process.env.PORT) || 8000;
 
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -57,12 +58,6 @@ async function startServer() {
   const subsSeeded = seedClientSubscriptions();
   if (subsSeeded > 0) {
     console.log(`Subscriptions: created ${subsSeeded} subscription row(s) from client data.`);
-  }
-
-  // Daily SQLite backup
-  const backupFile = backupDatabase();
-  if (backupFile) {
-    console.log(`Database backup created: ${backupFile}`);
   }
 
   // Keep the SQLite WAL small and the connection warm so reads never stall
@@ -104,6 +99,15 @@ async function startServer() {
 
   // Business intelligence (OCR image extraction + Google Maps / GMB resolution)
   app.use('/api/business-intel', businessIntelRouter);
+
+  // Lead labels (WhatsApp-style colored tags)
+  app.use('/api', labelsRouter);
+
+  // Seed default lead labels (idempotent)
+  const labelsSeeded = seedDefaultLabels();
+  if (labelsSeeded > 0) {
+    console.log(`Lead labels: created ${labelsSeeded} default label(s).`);
+  }
 
   // Initialize Gemini AI Client
   let ai: GoogleGenAI | null = null;
@@ -249,6 +253,24 @@ ${channel === 'WhatsApp' ? '- Short, engaging, polite, 3-4 lines max, with profe
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
+
+    // Two scheduled SQLite backups per day (server-local time). Scheduling happens
+    // only after a successful bind so a failing/crash-looping start never writes a snapshot.
+    const scheduleDailyBackup = (hhmm: string) => {
+      const [hours, minutes] = hhmm.split(':').map(Number);
+      const now = new Date();
+      const next = new Date();
+      next.setHours(hours, minutes, 0, 0);
+      if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
+      const delay = next.getTime() - now.getTime();
+      setTimeout(() => {
+        const dest = backupDatabase();
+        if (dest) console.log(`Scheduled database backup created: ${dest}`);
+        scheduleDailyBackup(hhmm);
+      }, delay).unref?.();
+    };
+    scheduleDailyBackup('11:00');
+    scheduleDailyBackup('18:00');
   });
 }
 

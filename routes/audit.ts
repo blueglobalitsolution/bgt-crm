@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
 import {
   getDb,
   normalizeUrl,
@@ -67,6 +68,16 @@ function canAccessAudit(req: Request, auditId: string): boolean {
 
 function resolvePythonCommand(): string {
   if (process.env.PYTHON_BIN) return process.env.PYTHON_BIN;
+  // Prefer the project's virtualenv if present (it carries httpx/playwright).
+  const venvPython =
+    process.platform === 'win32'
+      ? path.join(process.cwd(), '.venv', 'Scripts', 'python.exe')
+      : path.join(process.cwd(), '.venv', 'bin', 'python');
+  try {
+    if (existsSync(venvPython)) return venvPython;
+  } catch {
+    /* fall back to system python */
+  }
   return process.platform === 'win32' ? 'python' : 'python3';
 }
 

@@ -48,6 +48,10 @@ export const ForgotPasswordView: React.FC<{ onBack: () => void }> = ({ onBack })
     setError(null);
     try {
       const res = await auditApi.forgotPassword(email.trim());
+      if (!res.delivered) {
+        setError('This email is not registered in our system. Please enter the email tied to your account.');
+        return;
+      }
       setOtp('');
       setStep('otp');
       startCountdown(res.expiresInSeconds || 60);

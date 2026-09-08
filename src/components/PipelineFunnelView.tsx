@@ -21,6 +21,7 @@ import {
   Search,
   Layers,
 } from 'lucide-react';
+import { LeadImageThumb } from './LeadImages';
 import { ClientFormModal } from './ClientFormModal';
 import { LeadGroupTag } from './LeadGroupTag';
 import { collectGroups } from '../utils/leadGroups';
@@ -371,12 +372,15 @@ export const PipelineFunnelView: React.FC<PipelineFunnelViewProps> = ({
                   pageLeads.map((lead) => (
                     <tr key={lead.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="px-3 py-2.5">
-                        <button
-                          onClick={() => onSelectLead(lead)}
-                          className="font-bold text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer line-clamp-1"
-                        >
-                          {lead.companyName}
-                        </button>
+                        <div className="flex items-center gap-2">
+                          {lead.images && lead.images.length > 0 && <LeadImageThumb src={lead.images[0]} />}
+                          <button
+                            onClick={() => onSelectLead(lead)}
+                            className="font-bold text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer line-clamp-1"
+                          >
+                            {lead.companyName}
+                          </button>
+                        </div>
                         <div className="text-[10px] text-slate-400 truncate">
                           {lead.interestedServices?.slice(0, 2).join(' · ')}
                         </div>
