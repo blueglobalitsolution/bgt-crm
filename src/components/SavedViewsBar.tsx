@@ -9,6 +9,7 @@ export interface LeadViewFilters {
   selectedPriority: string;
   selectedSalesperson: string;
   selectedGroup: string;
+  selectedWebsite: string;
   dateField: 'created' | 'followup';
   dateFrom: string;
   dateTo: string;
@@ -67,7 +68,8 @@ export const SavedViewsBar: React.FC<SavedViewsBarProps> = ({ storageKey, curren
 
   const isDefault = !current.searchTerm && current.selectedStatus === 'all' && current.selectedService === 'all' &&
     current.selectedSource === 'all' && current.selectedPriority === 'all' && current.selectedSalesperson === 'all' &&
-    current.selectedGroup === 'all' && !current.dateFrom && !current.dateTo;
+    current.selectedGroup === 'all' && (current.selectedWebsite || 'all') === 'all' &&
+    !current.dateFrom && !current.dateTo;
 
   return (
     <div className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">

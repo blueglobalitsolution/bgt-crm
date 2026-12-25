@@ -9,6 +9,7 @@ import {
   User,
   Designation,
   Lead,
+  LeadMarketingStrategy,
   Client,
   ClientSubscription,
   SubscriptionMonthlyLog,
@@ -232,6 +233,13 @@ export const auditApi = {
     }),
 
   clearLeadsServer: () => request<{ ok: true; deleted: number }>('/api/leads', { method: 'DELETE' }),
+
+  /** Generate a per-lead product marketing strategy using DeepSeek. */
+  generateMarketingStrategy: (lead: Lead) =>
+    request<{ strategy: LeadMarketingStrategy; generatedAt: string }>('/api/ai/marketing-strategy', {
+      method: 'POST',
+      body: JSON.stringify({ lead }),
+    }),
 
   // ── Clients (converted leads) ──
   listClients: () => request<{ clients: Client[] }>('/api/clients'),

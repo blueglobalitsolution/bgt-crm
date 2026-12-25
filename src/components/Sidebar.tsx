@@ -14,6 +14,7 @@ import {
   Globe,
   Archive,
   ShieldCheck,
+  Megaphone,
 } from 'lucide-react';
 import { useCRM } from '../context/CRMContext';
 import { useAuth } from '../context/AuthContext';
@@ -75,6 +76,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       perm: 'customers.view',
     },
     { id: 'pipeline', label: 'Pipeline', icon: Kanban, badge: null, perm: 'pipeline.view' },
+    { id: 'marketing', label: 'Marketing', icon: Megaphone, badge: null, perm: 'leads.view' },
     {
       id: 'datacenter',
       label: 'Datacenter',
@@ -193,7 +195,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </p>
           <div className="flex items-center gap-1.5 text-[10px] text-emerald-400 font-medium bg-emerald-500/10 border border-emerald-500/20 px-2 py-1 rounded-lg">
             <Zap className="w-3 h-3" />
-            <span>Gemini 3.6 Flash Active</span>
+            <span>DeepSeek AI Active</span>
           </div>
         </div>
 

@@ -264,6 +264,9 @@ export interface Lead {
   activities: ActivityLog[];
   aiSummary?: string;
   aiSummaryGeneratedAt?: string;
+  /** Per-lead AI marketing strategy (generated via DeepSeek using the product-marketing skill framework). */
+  marketingStrategy?: LeadMarketingStrategy;
+  marketingStrategyGeneratedAt?: string;
   // Optional lead photos (compressed data-URLs)
   images?: string[];
   // Assigned colored label (WhatsApp style)
@@ -287,6 +290,57 @@ export interface Lead {
   metaPixel?: string;
   whatsappWidget?: string;
   liveChat?: string;
+}
+
+export interface LeadSoftwareRecommendation {
+  name: string;
+  category: string;
+  why: string;
+  priority: 'High' | 'Medium' | 'Low';
+  priceBand?: string;
+  pitch?: string;
+}
+
+export interface LeadSocialPlatformPlan {
+  platform: string;
+  why: string;
+  contentPillars: string[];
+  postingFrequency?: string;
+  samplePosts?: string[];
+}
+
+export interface LeadMarketingStrategy {
+  snapshot?: {
+    business?: string;
+    industry?: string;
+    segment?: string;
+    icpFit?: string;
+    summary?: string;
+  };
+  problemsAndPainPoints?: string[];
+  positioning?: {
+    valueProposition?: string;
+    differentiation?: string;
+    messagingAngles?: string[];
+    customerLanguage?: string[];
+  };
+  softwareToSell?: LeadSoftwareRecommendation[];
+  socialMediaStrategy?: {
+    platforms?: LeadSocialPlatformPlan[];
+    tone?: string;
+    hashtags?: string[];
+  };
+  marketingStrategy?: {
+    channels?: { channel: string; tactic: string; why?: string }[];
+    localSeo?: string[];
+    campaignIdeas?: string[];
+    adsRecommendation?: string;
+    contentIdeas?: string[];
+  };
+  objections?: { objection: string; response: string }[];
+  proofPoints?: string[];
+  goals?: string[];
+  nextSteps?: string[];
 }
 
 /** Business info extracted from an uploaded image or Google Maps / My Business link. */

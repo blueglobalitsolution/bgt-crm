@@ -5,14 +5,13 @@ import { getAuthToken } from '../utils/auditApi';
 interface BusinessIntelResult {
   loading: boolean;
   error: string | null;
-  extractFromImage: (file: File) => Promise<ExtractedBusinessInfo | null>;
   extractFromUrl: (url: string) => Promise<ExtractedBusinessInfo | null>;
   clearError: () => void;
 }
 
 /**
- * Uploads an image (Gemini vision) or resolves a Google Maps / share / website
- * URL and returns the business information extracted by DeepSeek.
+ * Resolves a Google Maps / share / website URL and returns the business
+ * information extracted by DeepSeek.
  */
 export function useBusinessIntel(): BusinessIntelResult {
   const [loading, setLoading] = useState(false);
@@ -42,19 +41,6 @@ export function useBusinessIntel(): BusinessIntelResult {
     }
   }, []);
 
-  const extractFromImage = useCallback(
-    async (file: File): Promise<ExtractedBusinessInfo | null> => {
-      if (file.size > 8 * 1024 * 1024) {
-        setError('Image is too large. Please use an image under 8 MB.');
-        return null;
-      }
-      const form = new FormData();
-      form.append('file', file);
-      return run('/api/business-intel/extract-from-image', { method: 'POST', body: form });
-    },
-    [run]
-  );
-
   const extractFromUrl = useCallback(
     async (url: string): Promise<ExtractedBusinessInfo | null> =>
       run('/api/business-intel/extract', {
@@ -65,5 +51,5 @@ export function useBusinessIntel(): BusinessIntelResult {
     [run]
   );
 
-  return { loading, error, extractFromImage, extractFromUrl, clearError };
+  return { loading, error, extractFromUrl, clearError };
 }

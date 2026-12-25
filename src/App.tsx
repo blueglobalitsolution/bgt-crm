@@ -14,6 +14,7 @@ import { PipelineKanban } from './components/PipelineKanban';
 import { PipelineFunnelView } from './components/PipelineFunnelView';
 import { ExcelImportView } from './components/ExcelImportView';
 import { ReportsView } from './components/ReportsView';
+import { MarketingView } from './components/MarketingView';
 import { WebsiteAuditView } from './components/WebsiteAuditView';
 import { SettingsView } from './components/SettingsView';
 import { DatacenterView } from './components/DatacenterView';
@@ -50,10 +51,19 @@ const MainAppContent: React.FC = () => {
   // Website Audit navigation target (from lead drawer / customers)
   const [auditTargetUrl, setAuditTargetUrl] = useState<string | null>(null);
 
+  // Marketing strategy deep-link target (from lead drawer)
+  const [marketingLeadId, setMarketingLeadId] = useState<string | null>(null);
+
   const handleOpenWebsiteAudit = (websiteUrl: string) => {
     setSelectedLead(null);
     setAuditTargetUrl(websiteUrl);
     setActiveTab('website-audit');
+  };
+
+  const handleOpenMarketing = (lead: Lead) => {
+    setSelectedLead(null);
+    setMarketingLeadId(lead.id);
+    setActiveTab('marketing');
   };
 
   const handleOpenAddLead = () => {
@@ -83,6 +93,8 @@ const MainAppContent: React.FC = () => {
         return 'Customer Accounts';
       case 'pipeline':
         return 'Sales Pipeline';
+      case 'marketing':
+        return 'AI Marketing Strategy';
       case 'import':
         return 'Excel / CSV Import';
       case 'website-audit':
@@ -244,6 +256,14 @@ const MainAppContent: React.FC = () => {
               />
             ))}
 
+          {activeTab === 'marketing' && (
+            <MarketingView
+              initialLeadId={marketingLeadId}
+              onConsumedInitialLead={() => setMarketingLeadId(null)}
+              onSelectLead={setSelectedLead}
+            />
+          )}
+
           {activeTab === 'import' && <ExcelImportView />}
 
           {activeTab === 'website-audit' && (
@@ -273,6 +293,7 @@ const MainAppContent: React.FC = () => {
           handleOpenEditLead(lead);
         }}
         onOpenWebsiteAudit={handleOpenWebsiteAudit}
+        onOpenMarketing={handleOpenMarketing}
       />
 
       {/* Manual Add / Edit Lead Form Modal */}

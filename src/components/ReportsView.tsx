@@ -19,6 +19,14 @@ export const ReportsView: React.FC = () => {
   const { leads, stats } = useCRM();
   const { users } = useAuth();
 
+  // Leads without a usable website (empty or placeholder like "no"/"n/a"/"-")
+  const isRealWebsite = (w?: string) => {
+    const s = (w || '').trim().toLowerCase();
+    return !!s && !['no', 'n', 'na', 'n/a', 'none', 'nil', '-', '--'].includes(s);
+  };
+  const noWebsiteCount = leads.filter((l) => !isRealWebsite(l.website)).length;
+  const withWebsiteCount = leads.length - noWebsiteCount;
+
   // 1. Service Breakdown Data
   const serviceCounts: Record<string, number> = {};
   leads.forEach((l) => {
@@ -90,7 +98,7 @@ export const ReportsView: React.FC = () => {
       </div>
 
       {/* Overview Stat Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800">
           <div className="text-xs text-slate-500 font-medium">Conversion Rate</div>
           <div className="text-2xl font-bold text-emerald-600 mt-1">
@@ -121,6 +129,14 @@ export const ReportsView: React.FC = () => {
             {serviceChartData[0]?.name || 'Website'}
           </div>
           <p className="text-[10px] text-slate-400 mt-0.5">{serviceChartData[0]?.count || 0} inquiries</p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-amber-200/80 dark:border-amber-900/50">
+          <div className="text-xs text-slate-500 font-medium">No Website Leads</div>
+          <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">{noWebsiteCount}</div>
+          <p className="text-[10px] text-slate-400 mt-0.5">
+            {withWebsiteCount} have a website — pitch website development
+          </p>
         </div>
       </div>
 

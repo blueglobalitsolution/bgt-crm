@@ -46,6 +46,7 @@ import {
   Bell,
   ClipboardList,
   Tag,
+  Megaphone,
 } from 'lucide-react';
 
 interface LeadDetailDrawerProps {
@@ -54,6 +55,7 @@ interface LeadDetailDrawerProps {
   onOpenComm: (lead: Lead, mode: 'Call' | 'WhatsApp') => void;
   onEditLead: (lead: Lead) => void;
   onOpenWebsiteAudit?: (websiteUrl: string) => void;
+  onOpenMarketing?: (lead: Lead) => void;
 }
 
 export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
@@ -62,6 +64,7 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
   onOpenComm,
   onEditLead,
   onOpenWebsiteAudit,
+  onOpenMarketing,
 }) => {
   if (!lead) return null;
 
@@ -374,6 +377,17 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({
             <Sparkles className={`w-3.5 h-3.5 ${loadingAi ? 'animate-spin' : ''}`} />
             <span>{loadingAi ? 'Summarizing...' : '✨ AI Summary'}</span>
           </button>
+
+          {onOpenMarketing && (
+            <button
+              onClick={() => onOpenMarketing(liveLead)}
+              title="Generate an AI marketing strategy for this lead"
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              <span>Marketing Strategy</span>
+            </button>
+          )}
 
           <button
             onClick={() => setShowReschedule(!showReschedule)}

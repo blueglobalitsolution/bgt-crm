@@ -62,6 +62,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
     (l) => l.nextFollowupDate && l.nextFollowupDate < todayStr && activeForFollowup(l)
   );
 
+  const isRealWebsite = (w?: string) => {
+    const s = (w || '').trim().toLowerCase();
+    return !!s && !['no', 'n', 'na', 'n/a', 'none', 'nil', '-', '--'].includes(s);
+  };
+  const noWebsiteCount = leads.filter((l) => !isRealWebsite(l.website)).length;
+
   const todayLeads = leads.filter(
     (l) => l.nextFollowupDate === todayStr && activeForFollowup(l)
   );
@@ -108,7 +114,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </div>
 
       {/* Primary Stat Cards Row 1 */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Total Leads */}
         <div
           onClick={() => setActiveTab('leads')}
@@ -187,6 +193,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
             {stats.hotLeads}
           </div>
           <p className="text-xs text-rose-600 dark:text-rose-400 mt-1 font-medium">High priority prospects</p>
+        </div>
+
+        {/* No Website Leads */}
+        <div
+          onClick={() => setActiveTab('leads')}
+          title="Open Leads and choose Website: No website to see them"
+          className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              No Website
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+              <Globe className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="text-3xl font-extrabold text-slate-900 dark:text-slate-100">
+            {noWebsiteCount}
+          </div>
+          <p className="text-xs text-amber-600 dark:text-amber-400 mt-1 font-medium">Pitch website development</p>
         </div>
       </div>
 

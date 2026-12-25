@@ -53,6 +53,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
   const [selectedPriority, setSelectedPriority] = useState<string>('all');
   const [selectedSalesperson, setSelectedSalesperson] = useState<string>('all');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
+  const [selectedWebsite, setSelectedWebsite] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [dateField, setDateField] = useState<'created' | 'followup'>('created');
@@ -180,6 +181,10 @@ export const LeadsList: React.FC<LeadsListProps> = ({
       const matchesGroup =
         selectedGroup === 'all' ||
         (selectedGroup === '__none__' ? !lead.group?.trim() : (lead.group || '').trim() === selectedGroup);
+      const site = (lead.website || '').trim().toLowerCase();
+      const hasWebsite = !!site && !['no', 'n', 'na', 'n/a', 'none', 'nil', '-', '--'].includes(site);
+      const matchesWebsite =
+        selectedWebsite === 'all' || (selectedWebsite === 'has' ? hasWebsite : !hasWebsite);
 
       // Date range filter (created or follow-up date)
       let matchesDate = true;
@@ -200,6 +205,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
         matchesPriority &&
         matchesSalesperson &&
         matchesGroup &&
+        matchesWebsite &&
         matchesDate
       );
     });
@@ -214,6 +220,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
     selectedPriority,
     selectedSalesperson,
     selectedGroup,
+    selectedWebsite,
     dateField,
     dateFilter,
   ]);
@@ -221,13 +228,13 @@ export const LeadsList: React.FC<LeadsListProps> = ({
   // Reset to page 1 whenever filters change
   useEffect(() => {
     setPage(1);
-  }, [searchTerm, selectedStatus, selectedService, selectedSource, selectedPriority, selectedSalesperson, selectedGroup, dateField, dateFilter, listView]);
+  }, [searchTerm, selectedStatus, selectedService, selectedSource, selectedPriority, selectedSalesperson, selectedGroup, selectedWebsite, dateField, dateFilter, listView]);
 
   // Clear bulk selection whenever the visible lead set changes meaningfully.
   useEffect(() => {
     setSelectedIds(new Set());
     setBulkGroupOpen(false);
-  }, [listView, selectedGroup, selectedStatus, selectedService, selectedPriority, selectedSalesperson, dateField, dateFilter]);
+  }, [listView, selectedGroup, selectedWebsite, selectedStatus, selectedService, selectedPriority, selectedSalesperson, dateField, dateFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredLeads.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -264,6 +271,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
     selectedPriority,
     selectedSalesperson,
     selectedGroup,
+    selectedWebsite,
     dateField,
     dateFrom: dateFilter.from,
     dateTo: dateFilter.to,
@@ -278,6 +286,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
     setSelectedPriority(f.selectedPriority || 'all');
     setSelectedSalesperson(f.selectedSalesperson || 'all');
     setSelectedGroup(f.selectedGroup || 'all');
+    setSelectedWebsite(f.selectedWebsite || 'all');
     setDateField(f.dateField || 'created');
     setDateFilter({ from: f.dateFrom || '', to: f.dateTo || '' });
     setPage(1);
@@ -495,6 +504,18 @@ export const LeadsList: React.FC<LeadsListProps> = ({
               </option>
             ))}
             {hasUngrouped && <option value="__none__">Ungrouped</option>}
+          </select>
+
+          {/* Website presence filter */}
+          <select
+            value={selectedWebsite}
+            onChange={(e) => setSelectedWebsite(e.target.value)}
+            title="Filter leads by whether they have a website"
+            className="text-[11px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 focus:ring-2 focus:ring-blue-500 dark:text-slate-100"
+          >
+            <option value="all">Website: All</option>
+            <option value="has">Website: Has website</option>
+            <option value="none">Website: No website</option>
           </select>
         </div>
 

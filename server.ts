@@ -3,7 +3,13 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI } from '@google/genai';
+import { callDeepSeekText, callDeepSeekJSON } from './src/utils/deepseek';
+import { requireAuth } from './middleware/auth';
+import {
+  MARKETING_STRATEGY_SYSTEM_PROMPT,
+  buildMarketingStrategyUserContent,
+  normalizeMarketingStrategy,
+} from './src/server/marketingPrompt';
 import { auditRouter, seedWebsitesFromLeads } from './routes/audit';
 import { datacenterRouter } from './routes/datacenter';
 import { usersRouter } from './routes/users';
@@ -109,26 +115,6 @@ async function startServer() {
     console.log(`Lead labels: created ${labelsSeeded} default label(s).`);
   }
 
-  // Initialize Gemini AI Client
-  let ai: GoogleGenAI | null = null;
-  function getGenAI() {
-    if (!ai) {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        console.warn('GEMINI_API_KEY is not configured yet.');
-      }
-      ai = new GoogleGenAI({
-        apiKey: apiKey || '',
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
-    }
-    return ai;
-  }
-
   // API Health Endpoint
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
@@ -142,7 +128,9 @@ async function startServer() {
         return res.status(400).json({ error: 'Lead data is required' });
       }
 
-      const client = getGenAI();
+      if (!process.env.DEEPSEEK_API_KEY) {
+        return res.status(500).json({ error: 'DEEPSEEK_API_KEY is not configured on the server.' });
+      }
       const services = Array.isArray(lead.interestedServices)
         ? lead.interestedServices.join(', ')
         : lead.interestedServices || 'Digital Marketing Services';
@@ -174,17 +162,16 @@ Instructions:
 3. Keep the tone sharp, professional, direct, and under 70 words. Do not use generic filler words.
 `;
 
-      const response = await client.models.generateContent({
-        model: 'gemini-3.6-flash',
-        contents: prompt,
-        config: {
-          systemInstruction: 'You are a CRM AI Sales Assistant providing quick executive lead summaries.',
-          temperature: 0.3,
-        },
-      });
+      const text = await callDeepSeekText(
+        'You are a CRM AI Sales Assistant providing quick executive lead summaries.',
+        prompt,
+        0.3
+      );
 
-      const summary = response.text?.trim() || 'Customer is interested in digital marketing services. Follow up to understand exact scope.';
-      return res.json({ summary });
+      if (!text) {
+        return res.status(502).json({ error: 'DeepSeek could not generate a lead summary. Please try again.' });
+      }
+      return res.json({ summary: text });
     } catch (err: any) {
       console.error('Error generating AI lead summary:', err);
       return res.status(500).json({
@@ -202,7 +189,9 @@ Instructions:
         return res.status(400).json({ error: 'Lead data is required' });
       }
 
-      const client = getGenAI();
+      if (!process.env.DEEPSEEK_API_KEY) {
+        return res.status(500).json({ error: 'DEEPSEEK_API_KEY is not configured on the server.' });
+      }
       const services = Array.isArray(lead.interestedServices)
         ? lead.interestedServices.join(' and ')
         : lead.interestedServices || 'Digital Marketing';
@@ -221,18 +210,49 @@ Format guidelines for ${channel}:
 ${channel === 'WhatsApp' ? '- Short, engaging, polite, 3-4 lines max, with professional emojis.' : '- Professional email layout with Subject line and body.'}
 `;
 
-      const response = await client.models.generateContent({
-        model: 'gemini-3.6-flash',
-        contents: prompt,
-        config: {
-          temperature: 0.5,
-        },
-      });
+      const text = await callDeepSeekText(
+        'You are a CRM AI Sales Assistant writing outreach messages for leads.',
+        prompt,
+        0.5
+      );
 
-      return res.json({ script: response.text?.trim() || '' });
+      if (!text) {
+        return res.status(502).json({ error: 'DeepSeek could not generate a follow-up script. Please try again.' });
+      }
+      return res.json({ script: text });
     } catch (err: any) {
       console.error('Error generating followup script:', err);
       return res.status(500).json({ error: 'Failed to generate script' });
+    }
+  });
+
+  // AI Endpoint 3: Per-lead Product Marketing Strategy (DeepSeek + product-marketing skill framework)
+  app.post('/api/ai/marketing-strategy', requireAuth, async (req, res) => {
+    try {
+      const { lead } = req.body || {};
+      if (!lead || typeof lead !== 'object' || !lead.companyName) {
+        return res.status(400).json({ error: 'Lead data with a company name is required' });
+      }
+      if (!process.env.DEEPSEEK_API_KEY) {
+        return res.status(500).json({ error: 'DEEPSEEK_API_KEY is not configured on the server.' });
+      }
+
+      const raw = await callDeepSeekJSON(
+        MARKETING_STRATEGY_SYSTEM_PROMPT,
+        buildMarketingStrategyUserContent(lead)
+      );
+      if (!raw) {
+        return res.status(502).json({ error: 'DeepSeek could not generate a marketing strategy. Please try again.' });
+      }
+
+      const strategy = normalizeMarketingStrategy(raw);
+      return res.json({ strategy, generatedAt: new Date().toISOString() });
+    } catch (err: any) {
+      console.error('Error generating marketing strategy:', err);
+      return res.status(500).json({
+        error: 'Failed to generate marketing strategy',
+        message: err?.message || 'Server error',
+      });
     }
   });
 

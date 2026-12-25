@@ -1,6 +1,4 @@
 import { Router, Request, Response } from 'express';
-import multer from 'multer';
-import { GoogleGenAI } from '@google/genai';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
@@ -11,16 +9,6 @@ import { callDeepSeekJSON } from '../src/utils/deepseek';
 const router = Router();
 
 router.use(requireAuth);
-
-// In-memory upload: max 8MB, images only.
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024, files: 1 },
-  fileFilter: (_req, file, cb) => {
-    if (file.mimetype?.startsWith('image/')) cb(null, true);
-    else cb(new Error('Only image files are allowed') as any);
-  },
-});
 
 function cleanStr(v: unknown): string | undefined {
   if (v === null || v === undefined) return undefined;
@@ -42,106 +30,6 @@ function toMobile(v: unknown): string | undefined {
   if (digits.length === 10) return digits;
   return s.replace(/[^\d+]/g, '') || undefined;
 }
-
-function parseJsonResponse(text: string): Record<string, any> | null {
-  const cleaned = (text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start >= 0 && end > start) {
-      try {
-        return JSON.parse(cleaned.slice(start, end + 1));
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  }
-}
-
-// ─── Extract from an uploaded image using Gemini vision ─────────────────────
-const uploadImage = upload.single('file');
-
-function uploadImageWrapper(req: Request, res: Response, next: any) {
-  uploadImage(req, res, (err: any) => {
-    if (err) {
-      const msg = err?.message?.startsWith('Only image') ? 'Only image files are allowed.' : 'Image upload failed.';
-      return res.status(400).json({ error: msg });
-    }
-    next();
-  });
-}
-
-router.post('/extract-from-image', uploadImageWrapper, async (req: Request, res: Response) => {
-  try {
-    const file = req.file;
-    if (!file) return res.status(400).json({ error: 'No image file was uploaded.' });
-
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
-    }
-
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-
-    const base64 = file.buffer.toString('base64');
-    const prompt = `You are an expert business-data extraction assistant for a CRM used by a digital marketing agency.
-Extract every piece of business information visible in this image (business card, storefront, menu, poster, letterhead, etc.).
-
-Return ONLY a JSON object with these fields (use empty string / omit fields that are not present):
-- companyName: the business name
-- contactPerson: any person's name found (owner / manager / sales contact)
-- mobile: primary phone number, digits only (10-digit Indian numbers should be kept as-is; others keep country code + digits)
-- whatsapp: whatsapp number if visibly different from mobile
-- email: email address
-- website: website URL
-- address: full street address if present
-- city: city name
-- state: state name
-- industry: the business category / industry type
-- confidence: integer 0-100 estimating how reliably the information was extracted
-
-Do not invent information. If a field is not visible, omit it.`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.6-flash',
-      contents: [
-        { role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: file.mimetype, data: base64 } }] },
-      ],
-      config: { temperature: 0.1 },
-    });
-
-    const parsed = parseJsonResponse(response.text || '');
-    if (!parsed) {
-      return res.status(422).json({ error: 'The AI could not interpret this image. Try a clearer photo.' });
-    }
-
-    res.json({
-      companyName: cleanStr(parsed.companyName),
-      contactPerson: cleanStr(parsed.contactPerson),
-      mobile: toMobile(parsed.mobile),
-      whatsapp: toMobile(parsed.whatsapp),
-      email: cleanStr(parsed.email),
-      website: cleanStr(parsed.website),
-      address: cleanStr(parsed.address),
-      city: cleanStr(parsed.city),
-      state: cleanStr(parsed.state),
-      industry: cleanStr(parsed.industry),
-      rating: cleanNum(parsed.rating),
-      reviewCount: cleanNum(parsed.reviewCount),
-      confidence: cleanNum(parsed.confidence) ?? 60,
-      source: 'image',
-    });
-  } catch (err: any) {
-    console.error('business-intel image extraction error:', err);
-    res.status(500).json({ error: 'Failed to extract business info from image', message: err?.message });
-  }
-});
 
 // ─── Resolve a Google Maps / My Business URL via the Places API ─────────────
 

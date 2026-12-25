@@ -23,7 +23,7 @@ import { LeadGroupPicker } from './LeadGroupPicker';
 import { collectGroups } from '../utils/leadGroups';
 import { externalHref } from '../utils/url';
 import { compressImage, fileToDataUrl } from '../utils/image';
-import { X, Save, Building2, User, Phone, Mail, Globe, Sparkles, Image as ImageIcon, ImagePlus, Upload, MapPin } from 'lucide-react';
+import { X, Save, Building2, User, Phone, Mail, Globe, Sparkles, ImagePlus, MapPin } from 'lucide-react';
 
 const MAX_PHOTOS = 5;
 
@@ -47,34 +47,21 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
 
   useEscapeClose(onClose, isOpen);
 
-  // Business intelligence import (image OCR / Google Maps link)
+  // Business intelligence import (Google Maps / website link via DeepSeek)
   const {
     loading: intelLoading,
     error: intelError,
-    extractFromImage,
     extractFromUrl,
     clearError: clearIntelError,
   } = useBusinessIntel();
   const [intelOpen, setIntelOpen] = useState(false);
-  const [intelSource, setIntelSource] = useState<'image' | 'gmb'>('image');
   const [intelData, setIntelData] = useState<ExtractedBusinessInfo | null>(null);
   const [gmbUrl, setGmbUrl] = useState('');
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const openIntel = (source: 'image' | 'gmb') => {
+  const openIntel = () => {
     clearIntelError();
-    setIntelSource(source);
     setIntelData(null);
     setIntelOpen(true);
-  };
-
-  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    openIntel('image');
-    const data = await extractFromImage(file);
-    if (data) setIntelData(data);
   };
 
   const handleGmbImport = async () => {
@@ -82,7 +69,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       alert('Please paste a Google Maps / website / share link first.');
       return;
     }
-    openIntel('gmb');
+    openIntel();
     const data = await extractFromUrl(gmbUrl.trim());
     if (data) setIntelData(data);
   };
@@ -437,26 +424,10 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
                 Auto-fill Business Info
               </h4>
               <span className="text-[10px] text-indigo-500 dark:text-indigo-400">
-                Upload an image or paste a Google Maps / website link
+                Paste a Google Maps / website / share link
               </span>
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="file"
-                ref={fileInputRef}
-                accept="image/*"
-                onChange={handleImageSelect}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={intelLoading}
-                className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm transition-all disabled:opacity-50 cursor-pointer"
-              >
-                <ImageIcon className="w-4 h-4" />
-                Upload Image
-              </button>
               <div className="flex flex-1 gap-2 min-w-0">
                 <input
                   type="text"
@@ -479,7 +450,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
             </div>
             {intelLoading && (
               <p className="mt-2 text-[10px] text-indigo-500 animate-pulse">
-                {intelSource === 'image' ? 'Analyzing image…' : 'Looking up business on the web…'}
+                Looking up business on the web…
               </p>
             )}
           </div>
@@ -1086,7 +1057,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
         loading={intelLoading}
         error={intelError}
         data={intelData}
-        source={intelSource}
+        source="gmb"
         onCancel={handleCancelIntel}
         onApply={handleApplyIntel}
       />
