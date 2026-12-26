@@ -54,6 +54,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
   const [selectedSalesperson, setSelectedSalesperson] = useState<string>('all');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
   const [selectedWebsite, setSelectedWebsite] = useState<string>('all');
+  const [selectedIndustry, setSelectedIndustry] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [dateField, setDateField] = useState<'created' | 'followup'>('created');
@@ -80,6 +81,15 @@ export const LeadsList: React.FC<LeadsListProps> = ({
 
   const allGroups = useMemo(() => collectGroups(leads), [leads]);
   const hasUngrouped = leads.some((l) => !l.group?.trim());
+  const allIndustries = useMemo<string[]>(() => {
+    const set = new Set<string>();
+    leads.forEach((l) => {
+      const v = String(l.industry ?? '').trim();
+      if (v) set.add(v);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [leads]);
+  const hasMissingIndustry = leads.some((l) => !(l.industry || '').trim());
   const canEdit = can('leads.edit');
   const canArchive = can('leads.archive');
   // Selection is offered if you can change groups OR archive leads.
@@ -185,6 +195,10 @@ export const LeadsList: React.FC<LeadsListProps> = ({
       const hasWebsite = !!site && !['no', 'n', 'na', 'n/a', 'none', 'nil', '-', '--'].includes(site);
       const matchesWebsite =
         selectedWebsite === 'all' || (selectedWebsite === 'has' ? hasWebsite : !hasWebsite);
+      const leadIndustry = (lead.industry || '').trim();
+      const matchesIndustry =
+        selectedIndustry === 'all' ||
+        (selectedIndustry === '__none__' ? !leadIndustry : leadIndustry === selectedIndustry);
 
       // Date range filter (created or follow-up date)
       let matchesDate = true;
@@ -206,6 +220,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
         matchesSalesperson &&
         matchesGroup &&
         matchesWebsite &&
+        matchesIndustry &&
         matchesDate
       );
     });
@@ -221,6 +236,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
     selectedSalesperson,
     selectedGroup,
     selectedWebsite,
+    selectedIndustry,
     dateField,
     dateFilter,
   ]);
@@ -228,13 +244,13 @@ export const LeadsList: React.FC<LeadsListProps> = ({
   // Reset to page 1 whenever filters change
   useEffect(() => {
     setPage(1);
-  }, [searchTerm, selectedStatus, selectedService, selectedSource, selectedPriority, selectedSalesperson, selectedGroup, selectedWebsite, dateField, dateFilter, listView]);
+  }, [searchTerm, selectedStatus, selectedService, selectedSource, selectedPriority, selectedSalesperson, selectedGroup, selectedWebsite, selectedIndustry, dateField, dateFilter, listView]);
 
   // Clear bulk selection whenever the visible lead set changes meaningfully.
   useEffect(() => {
     setSelectedIds(new Set());
     setBulkGroupOpen(false);
-  }, [listView, selectedGroup, selectedWebsite, selectedStatus, selectedService, selectedPriority, selectedSalesperson, dateField, dateFilter]);
+  }, [listView, selectedGroup, selectedWebsite, selectedIndustry, selectedStatus, selectedService, selectedPriority, selectedSalesperson, dateField, dateFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredLeads.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -272,6 +288,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
     selectedSalesperson,
     selectedGroup,
     selectedWebsite,
+    selectedIndustry,
     dateField,
     dateFrom: dateFilter.from,
     dateTo: dateFilter.to,
@@ -287,6 +304,7 @@ export const LeadsList: React.FC<LeadsListProps> = ({
     setSelectedSalesperson(f.selectedSalesperson || 'all');
     setSelectedGroup(f.selectedGroup || 'all');
     setSelectedWebsite(f.selectedWebsite || 'all');
+    setSelectedIndustry(f.selectedIndustry || 'all');
     setDateField(f.dateField || 'created');
     setDateFilter({ from: f.dateFrom || '', to: f.dateTo || '' });
     setPage(1);
@@ -516,6 +534,22 @@ export const LeadsList: React.FC<LeadsListProps> = ({
             <option value="all">Website: All</option>
             <option value="has">Website: Has website</option>
             <option value="none">Website: No website</option>
+          </select>
+
+          {/* Industry filter */}
+          <select
+            value={selectedIndustry}
+            onChange={(e) => setSelectedIndustry(e.target.value)}
+            title="Filter leads by industry / business type"
+            className="text-[11px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 focus:ring-2 focus:ring-blue-500 dark:text-slate-100"
+          >
+            <option value="all">Industry: All</option>
+            {allIndustries.map((ind) => (
+              <option key={ind} value={ind}>
+                {ind}
+              </option>
+            ))}
+            {hasMissingIndustry && <option value="__none__">No industry</option>}
           </select>
         </div>
 
