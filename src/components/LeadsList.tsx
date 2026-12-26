@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useCRM } from '../context/CRMContext';
 import { useAuth } from '../context/AuthContext';
 import { Lead, LeadStatus, LeadPriority, DIGITAL_MARKETING_SERVICES, LEAD_SOURCES, TECH_STATUS_FIELDS, LEAD_STATUS_FLOW, LEAD_TERMINAL_STATUSES, LEAD_STATUS_META } from '../types';
@@ -28,6 +28,8 @@ import {
   X,
   Tags,
   ListChecks,
+  Loader2,
+  Square,
 } from 'lucide-react';
 
 interface LeadsListProps {
@@ -79,6 +81,12 @@ export const LeadsList: React.FC<LeadsListProps> = ({
   const [bulkGroupOpen, setBulkGroupOpen] = useState(false);
   const [bulkGroupValue, setBulkGroupValue] = useState('');
 
+  // Bulk AI industry backfill for existing leads with no industry
+  const [fillingIndustries, setFillingIndustries] = useState(false);
+  const [industryStopping, setIndustryStopping] = useState(false);
+  const industryFillCancelRef = useRef(false);
+  const [industryFillProgress, setIndustryFillProgress] = useState({ done: 0, total: 0 });
+
   const allGroups = useMemo(() => collectGroups(leads), [leads]);
   const hasUngrouped = leads.some((l) => !l.group?.trim());
   const allIndustries = useMemo<string[]>(() => {
@@ -90,6 +98,10 @@ export const LeadsList: React.FC<LeadsListProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [leads]);
   const hasMissingIndustry = leads.some((l) => !(l.industry || '').trim());
+  const missingIndustryLeads = useMemo(
+    () => leads.filter((l) => !String(l.industry ?? '').trim()),
+    [leads]
+  );
   const canEdit = can('leads.edit');
   const canArchive = can('leads.archive');
   // Selection is offered if you can change groups OR archive leads.
@@ -352,6 +364,67 @@ export const LeadsList: React.FC<LeadsListProps> = ({
     }
   };
 
+  const handleFillMissingIndustries = async () => {
+    if (fillingIndustries) return;
+    const targets = missingIndustryLeads;
+    if (targets.length === 0) return;
+    if (
+      !confirm(
+        `Detect industry for ${targets.length} lead(s) using DeepSeek AI? Isme thoda time lag sakta hai.`
+      )
+    ) {
+      return;
+    }
+
+    industryFillCancelRef.current = false;
+    setIndustryStopping(false);
+    setFillingIndustries(true);
+    setIndustryFillProgress({ done: 0, total: targets.length });
+    const CHUNK = 30;
+    try {
+      for (let start = 0; start < targets.length && !industryFillCancelRef.current; start += CHUNK) {
+        const chunk = targets.slice(start, start + CHUNK);
+        try {
+          const res = await auditApi.inferIndustries(
+            chunk.map((l) => ({
+              companyName: l.companyName || '',
+              website: l.website,
+              city: l.city,
+              state: l.state,
+              interestedServices: l.interestedServices,
+              requirementNotes: l.requirementNotes,
+            }))
+          );
+          if (industryFillCancelRef.current) break;
+          for (let i = 0; i < chunk.length; i++) {
+            if (industryFillCancelRef.current) break;
+            const ind = (res.industries?.[i] || '').trim();
+            if (!ind) continue;
+            try {
+              await updateLead(chunk[i].id, { industry: ind });
+            } catch {
+              /* skip failed lead, continue others */
+            }
+          }
+        } catch (err) {
+          console.warn('Industry fill failed for a chunk', err);
+        }
+        setIndustryFillProgress({
+          done: Math.min(start + CHUNK, targets.length),
+          total: targets.length,
+        });
+      }
+    } finally {
+      setFillingIndustries(false);
+      setIndustryStopping(false);
+    }
+  };
+
+  const handleStopFillIndustries = () => {
+    industryFillCancelRef.current = true;
+    setIndustryStopping(true);
+  };
+
   const pageIds = pagedLeads.map((l) => l.id);
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
 
@@ -373,7 +446,34 @@ export const LeadsList: React.FC<LeadsListProps> = ({
             )}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {canEdit && fillingIndustries && (
+            <div className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-900/60 flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>
+                Detecting… {industryFillProgress.done}/{industryFillProgress.total}
+              </span>
+              <button
+                onClick={handleStopFillIndustries}
+                disabled={industryStopping}
+                title="Stop industry detection"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 cursor-pointer"
+              >
+                <Square className="w-2.5 h-2.5 fill-current" />
+                {industryStopping ? 'Stopping…' : 'Stop'}
+              </button>
+            </div>
+          )}
+          {canEdit && !fillingIndustries && missingIndustryLeads.length > 0 && (
+            <button
+              onClick={handleFillMissingIndustries}
+              title="Detect industry for leads with no industry using DeepSeek AI"
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-900/60 flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Fill missing industries ({missingIndustryLeads.length})</span>
+            </button>
+          )}
           {can('import.excel') && (
             <button
               onClick={() => setActiveTab('import')}

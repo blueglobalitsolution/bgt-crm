@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { useCRM } from '../context/CRMContext';
 import { useAuth } from '../context/AuthContext';
@@ -16,6 +16,7 @@ import {
   Users,
   Tag,
   Loader2,
+  Square,
 } from 'lucide-react';
 import { LeadGroupPicker } from './LeadGroupPicker';
 import { LeadGroupTag } from './LeadGroupTag';
@@ -94,6 +95,8 @@ export const ExcelImportView: React.FC = () => {
   // AI industry auto-detection (for rows with no mapped/empty industry)
   const [autoDetectIndustry, setAutoDetectIndustry] = useState(true);
   const [industryLoading, setIndustryLoading] = useState(false);
+  const [industryStopping, setIndustryStopping] = useState(false);
+  const industryCancelRef = useRef(false);
   const [industryProgress, setIndustryProgress] = useState({ done: 0, total: 0 });
 
   // Auto-detect matching column headers (order matters for overlapping names)
@@ -352,11 +355,13 @@ export const ExcelImportView: React.FC = () => {
     );
     if (targets.length === 0) return;
 
+    industryCancelRef.current = false;
+    setIndustryStopping(false);
     setIndustryLoading(true);
     setIndustryProgress({ done: 0, total: targets.length });
     const CHUNK = 30;
     try {
-      for (let start = 0; start < targets.length; start += CHUNK) {
+      for (let start = 0; start < targets.length && !industryCancelRef.current; start += CHUNK) {
         const chunk = targets.slice(start, start + CHUNK);
         try {
           const res = await auditApi.inferIndustries(
@@ -369,6 +374,7 @@ export const ExcelImportView: React.FC = () => {
               requirementNotes: it.converted.requirementNotes,
             }))
           );
+          if (industryCancelRef.current) break;
           const labels = new Map<string, string>();
           chunk.forEach((it, idx) => {
             const v = (res.industries?.[idx] || '').trim();
@@ -390,7 +396,13 @@ export const ExcelImportView: React.FC = () => {
       }
     } finally {
       setIndustryLoading(false);
+      setIndustryStopping(false);
     }
+  };
+
+  const handleStopIndustryDetection = () => {
+    industryCancelRef.current = true;
+    setIndustryStopping(true);
   };
 
   // Step 2 -> Step 3: Run Validation & Duplicate Detection
@@ -875,9 +887,20 @@ export const ExcelImportView: React.FC = () => {
                 </label>
                 <div className="flex-1 flex items-center gap-2 flex-wrap">
                   {industryLoading ? (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Fetching industries… {industryProgress.done}/{industryProgress.total}
+                    <span className="inline-flex items-center gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        Fetching industries… {industryProgress.done}/{industryProgress.total}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleStopIndustryDetection}
+                        disabled={industryStopping}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 cursor-pointer"
+                      >
+                        <Square className="w-2.5 h-2.5 fill-current" />
+                        {industryStopping ? 'Stopping…' : 'Stop'}
+                      </button>
                     </span>
                   ) : (
                     <button

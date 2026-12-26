@@ -22,9 +22,10 @@ import { ContactsEditor } from './ContactsEditor';
 import { LeadGroupPicker } from './LeadGroupPicker';
 import { collectGroups } from '../utils/leadGroups';
 import { PhotoDropzone } from './PhotoDropzone';
+import { auditApi } from '../utils/auditApi';
 import { externalHref } from '../utils/url';
 import { compressImage, fileToDataUrl } from '../utils/image';
-import { X, Save, Building2, User, Phone, Mail, Globe, Sparkles, MapPin } from 'lucide-react';
+import { X, Save, Building2, User, Phone, Mail, Globe, Sparkles, MapPin, Loader2 } from 'lucide-react';
 
 const MAX_PHOTOS = 5;
 
@@ -188,6 +189,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
 
   // Optional lead photos (compressed data-URLs)
   const [photos, setPhotos] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
 
   const addPhotoFiles = async (files: FileList | File[]) => {
     const list = Array.from(files || []);
@@ -348,6 +350,30 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       alert('Please fill in Company Name, Contact Person, and Mobile Number.');
       return;
     }
+    if (saving) return;
+
+    setSaving(true);
+    try {
+      // If industry is empty, auto-detect it with DeepSeek before saving (best-effort).
+      let resolvedIndustry = industry.trim();
+      if (!resolvedIndustry) {
+        try {
+          const res = await auditApi.inferIndustries([
+            {
+              companyName: companyName.trim(),
+              website: externalHref(website) || '',
+              city: city.trim(),
+              state: state.trim(),
+              interestedServices,
+              requirementNotes: requirementNotes.trim(),
+            },
+          ]);
+          resolvedIndustry = (res.industries?.[0] || '').trim();
+          if (resolvedIndustry) setIndustry(resolvedIndustry);
+        } catch {
+          /* keep industry empty if AI detection fails; lead still saves */
+        }
+      }
 
     const payload = {
       companyName: companyName.trim(),
@@ -359,7 +385,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       website: externalHref(website) || '',
       city: city.trim(),
       state: state.trim(),
-      industry: industry.trim(),
+      industry: resolvedIndustry,
       group: group.trim() || undefined,
       interestedServices,
       leadSource,
@@ -394,13 +420,16 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       images: photos,
     };
 
-    if (leadToEdit) {
-      await updateLead(leadToEdit.id, payload);
-    } else {
-      await addLead(payload);
-    }
+      if (leadToEdit) {
+        await updateLead(leadToEdit.id, payload);
+      } else {
+        await addLead(payload);
+      }
 
-    onClose();
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -1025,10 +1054,11 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-6 py-2.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-2 shadow-md shadow-blue-600/25 transition-all cursor-pointer"
+              disabled={saving}
+              className="px-6 py-2.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-2 shadow-md shadow-blue-600/25 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <Save className="w-4 h-4" />
-              <span>{leadToEdit ? 'Save Changes' : 'Save Lead'}</span>
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <span>{saving ? 'Saving…' : leadToEdit ? 'Save Changes' : 'Save Lead'}</span>
             </button>
           </div>
         </form>

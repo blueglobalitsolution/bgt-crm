@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useCRM } from '../context/CRMContext';
 import { useAuth } from '../context/AuthContext';
 import { auditApi } from '../utils/auditApi';
@@ -18,11 +18,13 @@ import {
   Upload,
   Lock,
   X,
+  Sparkles,
+  Square,
 } from 'lucide-react';
 
 export const SettingsView: React.FC = () => {
-  const { leads, clearAllData, resetToSampleData } = useCRM();
-  const { isAdmin } = useAuth();
+  const { leads, updateLead, clearAllData, resetToSampleData } = useCRM();
+  const { isAdmin, can } = useAuth();
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [dbPasswordModal, setDbPasswordModal] = useState<null | 'export' | 'import'>(null);
@@ -30,6 +32,68 @@ export const SettingsView: React.FC = () => {
   const [dbPasswordError, setDbPasswordError] = useState<string | null>(null);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [dbBusy, setDbBusy] = useState(false);
+  const [fillingIndustries, setFillingIndustries] = useState(false);
+  const [industryStopping, setIndustryStopping] = useState(false);
+  const industryCancelRef = useRef(false);
+  const [industryProgress, setIndustryProgress] = useState({ done: 0, total: 0 });
+
+  const missingIndustryLeads = leads.filter((l) => !String(l.industry ?? '').trim());
+
+  const handleFillMissingIndustries = async () => {
+    if (fillingIndustries || missingIndustryLeads.length === 0) return;
+    const targets = missingIndustryLeads;
+    if (
+      !confirm(
+        `Detect industry for ${targets.length} lead(s) using DeepSeek AI? Isme thoda time lag sakta hai.`
+      )
+    ) {
+      return;
+    }
+    industryCancelRef.current = false;
+    setIndustryStopping(false);
+    setFillingIndustries(true);
+    setIndustryProgress({ done: 0, total: targets.length });
+    const CHUNK = 30;
+    try {
+      for (let start = 0; start < targets.length && !industryCancelRef.current; start += CHUNK) {
+        const chunk = targets.slice(start, start + CHUNK);
+        try {
+          const res = await auditApi.inferIndustries(
+            chunk.map((l) => ({
+              companyName: l.companyName || '',
+              website: l.website,
+              city: l.city,
+              state: l.state,
+              interestedServices: l.interestedServices,
+              requirementNotes: l.requirementNotes,
+            }))
+          );
+          if (industryCancelRef.current) break;
+          for (let i = 0; i < chunk.length; i++) {
+            if (industryCancelRef.current) break;
+            const ind = (res.industries?.[i] || '').trim();
+            if (!ind) continue;
+            try {
+              await updateLead(chunk[i].id, { industry: ind });
+            } catch {
+              /* skip failed lead */
+            }
+          }
+        } catch (err) {
+          console.warn('Industry fill failed for a chunk', err);
+        }
+        setIndustryProgress({ done: Math.min(start + CHUNK, targets.length), total: targets.length });
+      }
+    } finally {
+      setFillingIndustries(false);
+      setIndustryStopping(false);
+    }
+  };
+
+  const handleStopFillIndustries = () => {
+    industryCancelRef.current = true;
+    setIndustryStopping(true);
+  };
 
   useEscapeClose(() => setDbPasswordModal(null), dbPasswordModal !== null);
 
@@ -185,6 +249,58 @@ export const SettingsView: React.FC = () => {
           Leads are stored in this browser (localStorage). Clearing them is permanent for this device.
         </p>
       </div>
+
+      {/* AI Data Tools — missing industries */}
+      {can('leads.edit') && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-5">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Missing Industries (AI)</h3>
+              <p className="text-[11px] text-slate-500">
+                {missingIndustryLeads.length} of {leads.length} lead{leads.length === 1 ? '' : 's'} have no
+                industry
+              </p>
+            </div>
+          </div>
+
+          {fillingIndustries ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-4 py-2 rounded-xl text-xs font-semibold bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-900/60 flex items-center gap-1.5">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Detecting… {industryProgress.done}/{industryProgress.total}
+              </span>
+              <button
+                onClick={handleStopFillIndustries}
+                disabled={industryStopping}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                <Square className="w-3 h-3 fill-current" />
+                {industryStopping ? 'Stopping…' : 'Stop'}
+              </button>
+            </div>
+          ) : missingIndustryLeads.length > 0 ? (
+            <button
+              onClick={handleFillMissingIndustries}
+              disabled={busy !== null}
+              className="px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Fill missing industries ({missingIndustryLeads.length})
+            </button>
+          ) : (
+            <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4" /> All leads have an industry.
+            </p>
+          )}
+          <p className="text-[11px] text-slate-400 mt-2">
+            DeepSeek se missing industry labels detect hoti hain (chunks of 30). Existing industry values
+            overwrite nahi hoti.
+          </p>
+        </div>
+      )}
 
       {/* Lead Labels */}
       <LeadLabelsManager />
