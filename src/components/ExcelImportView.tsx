@@ -15,10 +15,12 @@ import {
   Sparkles,
   Users,
   Tag,
+  Loader2,
 } from 'lucide-react';
 import { LeadGroupPicker } from './LeadGroupPicker';
 import { LeadGroupTag } from './LeadGroupTag';
 import { collectGroups } from '../utils/leadGroups';
+import { auditApi } from '../utils/auditApi';
 
 export const ExcelImportView: React.FC = () => {
   const { leads, importLeads, setActiveTab } = useCRM();
@@ -63,6 +65,7 @@ export const ExcelImportView: React.FC = () => {
     website: '',
     city: '',
     state: '',
+    industry: '',
     interestedServices: '',
     estimatedBudget: '',
     requirementNotes: '',
@@ -87,6 +90,11 @@ export const ExcelImportView: React.FC = () => {
 
   const [previewItems, setPreviewItems] = useState<ImportPreviewItem[]>([]);
   const [importedCount, setImportedCount] = useState<number | null>(null);
+
+  // AI industry auto-detection (for rows with no mapped/empty industry)
+  const [autoDetectIndustry, setAutoDetectIndustry] = useState(true);
+  const [industryLoading, setIndustryLoading] = useState(false);
+  const [industryProgress, setIndustryProgress] = useState({ done: 0, total: 0 });
 
   // Auto-detect matching column headers (order matters for overlapping names)
   const autoMapHeaders = (headers: string[]) => {
@@ -129,6 +137,17 @@ export const ExcelImportView: React.FC = () => {
         newMapping.rating = h;
       } else if (c.includes('address')) {
         newMapping.address = h;
+      } else if (
+        c === 'industry' ||
+        c === 'industries' ||
+        c.includes('industry') ||
+        c === 'sector' ||
+        c === 'business type' ||
+        c === 'business category' ||
+        c === 'business vertical' ||
+        c === 'niche'
+      ) {
+        newMapping.industry = h;
       } else if (c.includes('company') || c.includes('organization') || c.includes('business')) {
         newMapping.companyName = h;
       } else if (c.includes('person') || c.includes('contact') || c.includes('name')) {
@@ -318,6 +337,62 @@ export const ExcelImportView: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const handleIndustryChange = (itemId: string, value: string) => {
+    setPreviewItems((prev) =>
+      prev.map((pi) =>
+        pi.id === itemId ? { ...pi, converted: { ...pi.converted, industry: value } } : pi
+      )
+    );
+  };
+
+  // Fetch industry labels for importable rows that don't have one (in chunks of 30).
+  const detectMissingIndustries = async (items: ImportPreviewItem[]) => {
+    const targets = items.filter(
+      (i) => i.status !== 'invalid' && i.converted.companyName && !(i.converted.industry || '').trim()
+    );
+    if (targets.length === 0) return;
+
+    setIndustryLoading(true);
+    setIndustryProgress({ done: 0, total: targets.length });
+    const CHUNK = 30;
+    try {
+      for (let start = 0; start < targets.length; start += CHUNK) {
+        const chunk = targets.slice(start, start + CHUNK);
+        try {
+          const res = await auditApi.inferIndustries(
+            chunk.map((it) => ({
+              companyName: it.converted.companyName || '',
+              website: it.converted.website,
+              city: it.converted.city,
+              state: it.converted.state,
+              interestedServices: it.converted.interestedServices,
+              requirementNotes: it.converted.requirementNotes,
+            }))
+          );
+          const labels = new Map<string, string>();
+          chunk.forEach((it, idx) => {
+            const v = (res.industries?.[idx] || '').trim();
+            if (v) labels.set(it.id, v);
+          });
+          if (labels.size) {
+            setPreviewItems((prev) =>
+              prev.map((pi) => {
+                const ind = labels.get(pi.id);
+                if (!ind || (pi.converted.industry || '').trim()) return pi;
+                return { ...pi, converted: { ...pi.converted, industry: ind } };
+              })
+            );
+          }
+        } catch (err) {
+          console.warn('Industry detection failed for a chunk', err);
+        }
+        setIndustryProgress({ done: Math.min(start + CHUNK, targets.length), total: targets.length });
+      }
+    } finally {
+      setIndustryLoading(false);
+    }
+  };
+
   // Step 2 -> Step 3: Run Validation & Duplicate Detection
   const handleProceedToPreview = () => {
     if (!mapping.companyName) {
@@ -382,6 +457,7 @@ export const ExcelImportView: React.FC = () => {
           website: websiteVal,
           city: cityVal,
           state: stateVal,
+          industry: val('industry') || undefined,
           interestedServices: serviceList,
           leadSource: 'Excel Import',
           estimatedBudget: budgetVal,
@@ -418,6 +494,9 @@ export const ExcelImportView: React.FC = () => {
 
     setPreviewItems(items);
     setStep(3);
+    if (autoDetectIndustry) {
+      void detectMissingIndustries(items);
+    }
   };
 
   // Final Action: Perform Batch Import
@@ -599,6 +678,7 @@ export const ExcelImportView: React.FC = () => {
                 ['website', 'Website'],
                 ['city', 'City'],
                 ['state', 'State'],
+                ['industry', 'Industry / Business Type'],
                 ['interestedServices', 'Interested Services'],
                 ['estimatedBudget', 'Estimated Budget'],
                 ['requirementNotes', 'Requirement Notes'],
@@ -781,6 +861,40 @@ export const ExcelImportView: React.FC = () => {
                 </div>
               )}
 
+              {/* AI industry auto-detection */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/70 dark:border-sky-900/50 text-xs">
+                <label className="inline-flex items-center gap-2 font-semibold text-sky-800 dark:text-sky-300 shrink-0 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoDetectIndustry}
+                    onChange={(e) => setAutoDetectIndustry(e.target.checked)}
+                    disabled={industryLoading}
+                    className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                  />
+                  Auto-detect missing industries with AI
+                </label>
+                <div className="flex-1 flex items-center gap-2 flex-wrap">
+                  {industryLoading ? (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Fetching industries… {industryProgress.done}/{industryProgress.total}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void detectMissingIndustries(previewItems)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-sky-600 hover:bg-sky-500 text-white transition-colors cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Detect missing industries
+                    </button>
+                  )}
+                  <span className="text-[10px] text-sky-600/80 dark:text-sky-400">
+                    DeepSeek se industry label fetch hota hai — neeche table me edit kar sakte hain (missing rows only)
+                  </span>
+                </div>
+              </div>
+
               {/* Summary Metrics Cards matching user prompt */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
@@ -819,6 +933,7 @@ export const ExcelImportView: React.FC = () => {
                     <tr>
                       <th className="p-3 pl-4">Row</th>
                       <th className="p-3">Company Name</th>
+                      <th className="p-3">Industry</th>
                       <th className="p-3">Contact</th>
                       <th className="p-3">Phone / Mobile</th>
                       <th className="p-3">Group</th>
@@ -833,6 +948,15 @@ export const ExcelImportView: React.FC = () => {
                         <td className="p-3 pl-4 font-mono text-slate-400">#{item.rowIndex}</td>
                         <td className="p-3 font-bold text-slate-900 dark:text-slate-100">
                           {item.converted.companyName || 'N/A'}
+                        </td>
+                        <td className="p-3">
+                          <input
+                            type="text"
+                            value={item.converted.industry || ''}
+                            onChange={(e) => handleIndustryChange(item.id, e.target.value)}
+                            placeholder={industryLoading ? 'Detecting…' : 'Industry'}
+                            className="w-36 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 focus:ring-2 focus:ring-blue-500 dark:text-slate-100"
+                          />
                         </td>
                         <td className="p-3 text-slate-700 dark:text-slate-300">{item.converted.contactPerson}</td>
                         <td className="p-3 text-slate-600 dark:text-slate-400">{item.converted.mobile}</td>

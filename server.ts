@@ -256,6 +256,55 @@ ${channel === 'WhatsApp' ? '- Short, engaging, polite, 3-4 lines max, with profe
     }
   });
 
+  // AI Endpoint 4: Infer industry/business-type labels for imported leads (batch, up to 50)
+  app.post('/api/ai/infer-industries', requireAuth, async (req, res) => {
+    try {
+      const { items } = req.body || {};
+      if (!Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({ error: 'items array is required' });
+      }
+      if (items.length > 50) {
+        return res.status(400).json({ error: 'Too many items in one request (max 50).' });
+      }
+      if (!process.env.DEEPSEEK_API_KEY) {
+        return res.status(500).json({ error: 'DEEPSEEK_API_KEY is not configured on the server.' });
+      }
+
+      const compact = items.map((it: any) => ({
+        companyName: String(it?.companyName || '').slice(0, 200),
+        website: String(it?.website || '').slice(0, 200),
+        city: String(it?.city || '').slice(0, 80),
+        state: String(it?.state || '').slice(0, 80),
+        services: Array.isArray(it?.interestedServices)
+          ? it.interestedServices.join(', ').slice(0, 300)
+          : String(it?.interestedServices || '').slice(0, 300),
+        notes: String(it?.requirementNotes || '').slice(0, 400),
+      }));
+
+      const systemPrompt = `You classify businesses into a short industry / business-type label (for an Indian CRM).
+Return ONLY valid JSON with this exact shape: {"industries": string[]}
+The array MUST contain exactly one label per input item, in the SAME ORDER as the input items.
+Each label: 2-4 words, Title Case, specific (e.g. "Dental Clinic", "Restaurant", "Boutique", "Hotel", "Real Estate", "Gym & Fitness", "School", "Manufacturing", "IT Services", "Salon & Spa").
+Use company name, website, city/state, services and notes to decide. Never return an empty string — give your best guess.`;
+
+      const raw = await callDeepSeekJSON(
+        systemPrompt,
+        `Classify these ${compact.length} businesses:\n${JSON.stringify(compact)}`
+      );
+      const arr = Array.isArray(raw?.industries) ? raw.industries : null;
+      if (!arr) {
+        return res.status(502).json({ error: 'DeepSeek could not detect industries. Please try again.' });
+      }
+      const industries = items.map((_: unknown, i: number) =>
+        typeof arr[i] === 'string' ? String(arr[i]).trim().slice(0, 80) : ''
+      );
+      return res.json({ industries });
+    } catch (err: any) {
+      console.error('Error inferring industries:', err);
+      return res.status(500).json({ error: 'Failed to detect industries', message: err?.message });
+    }
+  });
+
   // Vite middleware in development
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

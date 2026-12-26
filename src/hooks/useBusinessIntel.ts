@@ -5,13 +5,15 @@ import { getAuthToken } from '../utils/auditApi';
 interface BusinessIntelResult {
   loading: boolean;
   error: string | null;
+  extractFromImage: (imageDataUrl: string) => Promise<ExtractedBusinessInfo | null>;
   extractFromUrl: (url: string) => Promise<ExtractedBusinessInfo | null>;
   clearError: () => void;
 }
 
 /**
- * Resolves a Google Maps / share / website URL and returns the business
- * information extracted by DeepSeek.
+ * Extracts business information using DeepSeek:
+ *  - from an image (visiting card / business photo) via DeepSeek Vision
+ *  - from a Google Maps / share / website URL via DeepSeek text extraction
  */
 export function useBusinessIntel(): BusinessIntelResult {
   const [loading, setLoading] = useState(false);
@@ -41,6 +43,16 @@ export function useBusinessIntel(): BusinessIntelResult {
     }
   }, []);
 
+  const extractFromImage = useCallback(
+    async (imageDataUrl: string): Promise<ExtractedBusinessInfo | null> =>
+      run('/api/business-intel/extract-from-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64: imageDataUrl }),
+      }),
+    [run]
+  );
+
   const extractFromUrl = useCallback(
     async (url: string): Promise<ExtractedBusinessInfo | null> =>
       run('/api/business-intel/extract', {
@@ -51,5 +63,5 @@ export function useBusinessIntel(): BusinessIntelResult {
     [run]
   );
 
-  return { loading, error, extractFromUrl, clearError };
+  return { loading, error, extractFromImage, extractFromUrl, clearError };
 }

@@ -31,6 +31,85 @@ function toMobile(v: unknown): string | undefined {
   return s.replace(/[^\d+]/g, '') || undefined;
 }
 
+// ─── Extract business info from an image using DeepSeek Vision ──────────────
+const IMAGE_EXTRACTION_SYSTEM_PROMPT = `You are an expert business-data extraction assistant for a CRM used by a digital marketing agency in India.
+Read the image (visiting card, shop board, letterhead, menu, poster, brochure, etc.) and extract every business detail visible in it.
+Return ONLY a JSON object (no markdown, no commentary) with these fields (use empty string or omit fields that are absent):
+- companyName: the business name
+- contactPerson: any person's name found (owner / manager / sales contact / doctor / director)
+- mobile: primary phone number, digits only (10-digit Indian numbers kept as-is; others keep country code + digits)
+- whatsapp: whatsapp number if visibly different from mobile
+- email: email address
+- website: website URL or domain
+- address: full street address if present
+- city: city name
+- state: state name
+- industry: the business category / industry type (e.g. Dental Clinic, Restaurant, Boutique, Hotel)
+- rating: numeric Google rating if visible
+- reviewCount: number of reviews if visible
+- confidence: integer 0-100 estimating how reliably the information was extracted
+Do not invent information. If a field is not visible, omit it or leave it empty.`;
+
+router.post('/extract-from-image', async (req: Request, res: Response) => {
+  try {
+    const { imageBase64 } = req.body || {};
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      return res.status(400).json({ error: 'An image is required.' });
+    }
+    const dataUrl = imageBase64.trim();
+    if (!/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(dataUrl)) {
+      return res.status(400).json({ error: 'Only JPEG, PNG, WEBP or GIF images are supported.' });
+    }
+    // ~8 MB binary limit (base64 is ~1.37x larger).
+    if (dataUrl.length > 11 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Image is too large. Please use an image under 8 MB.' });
+    }
+    if (!process.env.DEEPSEEK_API_KEY) {
+      return res.status(500).json({ error: 'DEEPSEEK_API_KEY is not configured on the server.' });
+    }
+
+    const raw = await callDeepSeekJSON(
+      IMAGE_EXTRACTION_SYSTEM_PROMPT,
+      'Extract the business / lead information from this image and return the JSON object.',
+      [dataUrl]
+    );
+    if (!raw) {
+      return res.status(502).json({
+        error: 'DeepSeek could not read this image. Please try a clearer photo.',
+      });
+    }
+
+    const result = {
+      companyName: cleanStr(raw.companyName),
+      contactPerson: cleanStr(raw.contactPerson),
+      mobile: toMobile(raw.mobile),
+      whatsapp: toMobile(raw.whatsapp),
+      email: cleanStr(raw.email),
+      website: cleanStr(raw.website),
+      address: cleanStr(raw.address),
+      city: cleanStr(raw.city),
+      state: cleanStr(raw.state),
+      industry: cleanStr(raw.industry),
+      rating: cleanNum(raw.rating),
+      reviewCount: cleanNum(raw.reviewCount),
+      confidence: cleanNum(raw.confidence) ?? 60,
+      source: 'image' as const,
+    };
+
+    if (!result.companyName && !result.contactPerson && !result.mobile && !result.email) {
+      return res.status(422).json({
+        error: 'Is image me koi clear business information nahi mili. Clear photo try karein.',
+      });
+    }
+
+    const duplicates = findDuplicateLeads(result);
+    res.json({ ...result, duplicates });
+  } catch (err: any) {
+    console.error('business-intel image extraction error:', err);
+    res.status(500).json({ error: 'Failed to extract business info from image', message: err?.message });
+  }
+});
+
 // ─── Resolve a Google Maps / My Business URL via the Places API ─────────────
 
 /** Follow redirects (e.g. maps.app.goo.gl short links) to the final URL. */

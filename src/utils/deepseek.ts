@@ -1,5 +1,7 @@
 const DEEPSEEK_URL = process.env.DEEPSEEK_API_URL || 'https://api.deepseek.com';
-export const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-chat';
+// `deepseek-flash` supports text, JSON output and vision (image input).
+export const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-flash';
+export const DEEPSEEK_VISION_MODEL = process.env.DEEPSEEK_VISION_MODEL || 'deepseek-flash';
 
 /**
  * Calls the DeepSeek API (OpenAI-compatible chat completions) and returns the
@@ -57,7 +59,8 @@ export async function callDeepSeekText(
 
 export async function callDeepSeekJSON(
   systemPrompt: string,
-  userContent: string
+  userContent: string,
+  imageDataUrls?: string[]
 ): Promise<Record<string, any> | null> {
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) {
@@ -65,9 +68,28 @@ export async function callDeepSeekJSON(
     return null;
   }
 
+  const images = (imageDataUrls || []).filter(Boolean);
+  const hasImages = images.length > 0;
+  const model = hasImages ? DEEPSEEK_VISION_MODEL : DEEPSEEK_MODEL;
+
+  // Vision requests (image + JSON) can take longer than text-only calls.
+  const timeoutMs = hasImages ? 90000 : 60000;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 60000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
+    const userMessage = hasImages
+      ? {
+          role: 'user',
+          content: [
+            { type: 'text', text: userContent },
+            ...images.map((url) => ({
+              type: 'image_url',
+              image_url: { url, detail: 'high' },
+            })),
+          ],
+        }
+      : { role: 'user', content: userContent };
+
     const res = await fetch(`${DEEPSEEK_URL}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -76,25 +98,33 @@ export async function callDeepSeekJSON(
       },
       signal: controller.signal,
       body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userContent },
-        ],
+        model,
+        messages: [{ role: 'system', content: systemPrompt }, userMessage],
         temperature: 0,
         response_format: { type: 'json_object' },
       }),
     });
     if (!res.ok) {
-      console.error(`DeepSeek responded with status ${res.status}`);
+      const errText = await res.text().catch(() => '');
+      console.error(`DeepSeek responded with status ${res.status}`, errText.slice(0, 500));
       return null;
     }
     const data = await res.json();
     const content = data?.choices?.[0]?.message?.content;
     if (typeof content === 'string' && content.trim()) {
+      const cleaned = content.trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
       try {
-        return JSON.parse(content.trim());
+        return JSON.parse(cleaned);
       } catch {
+        const start = cleaned.indexOf('{');
+        const end = cleaned.lastIndexOf('}');
+        if (start >= 0 && end > start) {
+          try {
+            return JSON.parse(cleaned.slice(start, end + 1));
+          } catch {
+            return null;
+          }
+        }
         return null;
       }
     }

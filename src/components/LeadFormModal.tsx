@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Lead,
   LeadStatus,
@@ -21,9 +21,10 @@ import { BusinessIntelConfirmModal } from './BusinessIntelConfirmModal';
 import { ContactsEditor } from './ContactsEditor';
 import { LeadGroupPicker } from './LeadGroupPicker';
 import { collectGroups } from '../utils/leadGroups';
+import { PhotoDropzone } from './PhotoDropzone';
 import { externalHref } from '../utils/url';
 import { compressImage, fileToDataUrl } from '../utils/image';
-import { X, Save, Building2, User, Phone, Mail, Globe, Sparkles, ImagePlus, MapPin } from 'lucide-react';
+import { X, Save, Building2, User, Phone, Mail, Globe, Sparkles, MapPin } from 'lucide-react';
 
 const MAX_PHOTOS = 5;
 
@@ -47,19 +48,22 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
 
   useEscapeClose(onClose, isOpen);
 
-  // Business intelligence import (Google Maps / website link via DeepSeek)
+  // Business intelligence import (photo via DeepSeek Vision / link via DeepSeek)
   const {
     loading: intelLoading,
     error: intelError,
+    extractFromImage,
     extractFromUrl,
     clearError: clearIntelError,
   } = useBusinessIntel();
   const [intelOpen, setIntelOpen] = useState(false);
+  const [intelSource, setIntelSource] = useState<'image' | 'gmb'>('image');
   const [intelData, setIntelData] = useState<ExtractedBusinessInfo | null>(null);
   const [gmbUrl, setGmbUrl] = useState('');
 
-  const openIntel = () => {
+  const openIntel = (source: 'image' | 'gmb') => {
     clearIntelError();
+    setIntelSource(source);
     setIntelData(null);
     setIntelOpen(true);
   };
@@ -69,8 +73,14 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       alert('Please paste a Google Maps / website / share link first.');
       return;
     }
-    openIntel();
+    openIntel('gmb');
     const data = await extractFromUrl(gmbUrl.trim());
+    if (data) setIntelData(data);
+  };
+
+  const handleImageExtract = async (imageDataUrl: string) => {
+    openIntel('image');
+    const data = await extractFromImage(imageDataUrl);
     if (data) setIntelData(data);
   };
 
@@ -178,7 +188,6 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
 
   // Optional lead photos (compressed data-URLs)
   const [photos, setPhotos] = useState<string[]>([]);
-  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const addPhotoFiles = async (files: FileList | File[]) => {
     const list = Array.from(files || []);
@@ -193,18 +202,19 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
     for (const f of picked) {
       try {
         const raw = await fileToDataUrl(f);
-        const compressed = await compressImage(raw);
+        const compressed = await compressImage(raw, 1400, 0.72);
         added.push(compressed);
       } catch {
         /* skip unreadable files */
       }
     }
-    if (added.length) setPhotos((prev) => [...prev, ...added].slice(0, MAX_PHOTOS));
-  };
-
-  const handlePhotoInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) addPhotoFiles(e.target.files);
-    e.target.value = '';
+    if (added.length) {
+      setPhotos((prev) => [...prev, ...added].slice(0, MAX_PHOTOS));
+      // Auto-extract business info from the first newly uploaded photo (DeepSeek Vision).
+      if (!intelLoading) {
+        await handleImageExtract(added[0]);
+      }
+    }
   };
 
   const handlePhotoPaste = (e: React.ClipboardEvent) => {
@@ -416,6 +426,14 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
 
         {/* Modal Body Form */}
         <form onSubmit={handleSubmit} onPaste={handlePhotoPaste} className="p-6 overflow-y-auto space-y-6">
+          {/* Business Photo / Visiting Card — drag & drop upload */}
+          <PhotoDropzone
+            photos={photos}
+            maxPhotos={MAX_PHOTOS}
+            onAddFiles={addPhotoFiles}
+            onRemove={removePhoto}
+          />
+
           {/* Business Intelligence Import */}
           <div className="bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/50 rounded-xl p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -566,6 +584,22 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
                   placeholder="e.g. Gujarat"
                   className="w-full text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2.5 focus:ring-2 focus:ring-blue-500 dark:text-slate-100"
                 />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Industry / Business Type
+                </label>
+                <input
+                  type="text"
+                  value={industry}
+                  onChange={(e) => setIndustry(e.target.value)}
+                  placeholder="e.g. Dental Clinic, Hotel, Boutique, Restaurant…"
+                  className="w-full text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2.5 focus:ring-2 focus:ring-blue-500 dark:text-slate-100"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Photo ya link auto-fill karte hi ye field apne aap bhar jata hai — edit bhi kar sakte hain.
+                </p>
               </div>
 
               <div className="sm:col-span-2">
@@ -950,58 +984,6 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
 
           <hr className="border-slate-100 dark:border-slate-800" />
 
-          {/* Section 7: Lead Photos (Optional) */}
-          <div>
-            <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-              Photos (Optional)
-            </h3>
-            <p className="text-[10px] text-slate-400 mb-3">
-              Upload images from your device or paste from clipboard (Ctrl+V). Up to {MAX_PHOTOS} photos.
-            </p>
-            <input
-              type="file"
-              ref={photoInputRef}
-              accept="image/*"
-              multiple
-              onChange={handlePhotoInput}
-              className="hidden"
-            />
-            <div className="flex flex-wrap gap-2">
-              {photos.map((src, i) => (
-                <div key={i} className="relative group">
-                  <img
-                    src={src}
-                    alt={`Photo ${i + 1}`}
-                    className="w-20 h-20 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-slate-700"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removePhoto(i)}
-                    title="Remove photo"
-                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center shadow hover:bg-rose-600"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              ))}
-              {photos.length < MAX_PHOTOS && (
-                <button
-                  type="button"
-                  onClick={() => photoInputRef.current?.click()}
-                  title="Add photo"
-                  className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-600 flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-blue-500 hover:border-blue-400 transition-colors"
-                >
-                  <ImagePlus className="w-5 h-5" />
-                  <span className="text-[9px] font-medium">
-                    {photos.length}/{MAX_PHOTOS}
-                  </span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          <hr className="border-slate-100 dark:border-slate-800" />
-
           {/* Section 7: Website Tech Status */}
           <div>
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
@@ -1057,7 +1039,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
         loading={intelLoading}
         error={intelError}
         data={intelData}
-        source="gmb"
+        source={intelSource}
         onCancel={handleCancelIntel}
         onApply={handleApplyIntel}
       />

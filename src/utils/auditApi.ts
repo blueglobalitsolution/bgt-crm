@@ -241,6 +241,22 @@ export const auditApi = {
       body: JSON.stringify({ lead }),
     }),
 
+  /** Infer short industry/business-type labels for imported leads (max 50 items per call). */
+  inferIndustries: (
+    items: Array<{
+      companyName: string;
+      website?: string;
+      city?: string;
+      state?: string;
+      interestedServices?: string[];
+      requirementNotes?: string;
+    }>
+  ) =>
+    request<{ industries: string[] }>('/api/ai/infer-industries', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
+
   // ── Clients (converted leads) ──
   listClients: () => request<{ clients: Client[] }>('/api/clients'),
 
